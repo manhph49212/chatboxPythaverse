@@ -400,8 +400,12 @@ apiRouter.post(
   }),
 );
 
-function verifyBridgeKey(req: Request, _res: Response, next: NextFunction): void {
+function verifyBridgeKey(req: AuthenticatedRequest, _res: Response, next: NextFunction): void {
   if (!config.bridgeApiKey) {
+    next();
+    return;
+  }
+  if (req.currentUser) {
     next();
     return;
   }
@@ -420,6 +424,15 @@ function normalizePlatform(raw: string | undefined): PlatformType {
   if (s.includes('zalo')) return 'zalo';
   return 'messenger';
 }
+
+apiRouter.get('/bridge/admin-key', requireAuth, requireAdmin, (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    bridgeApiKey: config.bridgeApiKey,
+    required: Boolean(config.bridgeApiKey),
+    extension: getExtensionBridgeStatus(),
+  });
+});
 
 apiRouter.post('/bridge/heartbeat', verifyBridgeKey, (req: Request, res: Response) => {
   const body = (req.body ?? {}) as { platform?: string; tabUrl?: string };

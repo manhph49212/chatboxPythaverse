@@ -21,7 +21,34 @@ async function getSettings() {
   };
 }
 
-async function callServer(path, options = {}) {
+async function tryAutoPairBridgeKey(serverUrl) {
+  const cleanUrl = (serverUrl || DEFAULT_SETTINGS.serverUrl).trim().replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${cleanUrl}/api/bridge/admin-key`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.ok) {
+      const key = typeof data.bridgeApiKey === 'string' ? data.bridgeApiKey.trim() : '';
+      if (key) {
+        await chrome.storage.local.set({ bridgeApiKey: key });
+      }
+      return { ok: true, bridgeApiKey: key, required: Boolean(data.required) };
+    }
+    return {
+      ok: false,
+      error: data.error || 'Hãy mở Dashboard và đăng nhập tài khoản Admin trên trình duyệt Chrome này trước.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Không kết nối được server để tự lấy Bridge Key.',
+    };
+  }
+}
+
+async function callServer(path, options = {}, allowAutoPair = true) {
   const settings = await getSettings();
   const headers = {
     'Content-Type': 'application/json',
@@ -33,9 +60,16 @@ async function callServer(path, options = {}) {
 
   const res = await fetch(`${settings.serverUrl}${path}`, {
     ...options,
+    credentials: 'include',
     headers,
   });
   const data = await res.json().catch(() => ({}));
+  if ((res.status === 401 || res.status === 403) && allowAutoPair) {
+    const paired = await tryAutoPairBridgeKey(settings.serverUrl);
+    if (paired.ok && paired.bridgeApiKey) {
+      return callServer(path, options, false);
+    }
+  }
   if (!res.ok) {
     throw new Error(data.error || `Server trả lỗi HTTP ${res.status}`);
   }
@@ -177,6 +211,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'CHECK_SERVER') {
       const data = await callServer('/api/status', { method: 'GET' });
       return { ok: true, data };
+    }
+    if (message?.type === 'AUTO_PAIR_BRIDGE_KEY') {
+      const rawUrl = typeof message.payload?.serverUrl === 'string' ? message.payload.serverUrl.trim().replace(/\/+$/, '') : '';
+      if (rawUrl) {
+        await chrome.storage.local.set({ serverUrl: rawUrl });
+      }
+      const settings = await getSettings();
+      const paired = await tryAutoPairBridgeKey(settings.serverUrl);
+      const updated = await getSettings();
+      return { ...paired, settings: updated };
     }
     if (message?.type === 'GENERATE_DRAFT') {
       const data = await callServer('/api/assist/draft', {

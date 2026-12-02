@@ -53,17 +53,18 @@
       border-radius: 7px;
       font-size: 12.5px;
     }
-    .btn-row { display: flex; gap: 6px; margin-top: 10px; }
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; }
     button {
       border: none;
       border-radius: 7px;
-      padding: 8px 12px;
-      font-size: 12.5px;
+      padding: 8px 10px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .btn-primary { background: #2563eb; color: #fff; flex: 1; }
     .btn-save { background: #0f172a; color: #fff; }
+    .btn-soft { background: #e2e8f0; color: #0f172a; flex: 1; font-size: 11.5px; padding: 6px 8px; }
     .hint {
       margin-top: 10px;
       font-size: 11.5px;
@@ -73,7 +74,7 @@
   </style>
 </head>
 <body>
-  <h1>🤖 Pythaverse AIROC 2026</h1>
+  <h1>🤖 Pythaverse AIROC 2026 · v1.4</h1>
   <p>Tự động đồng bộ tin nhắn phụ huynh lên Dashboard để bạn duyệt, sau đó tự điền &amp; gửi lại Facebook / WhatsApp / Telegram / Zalo.</p>
 
   <div id="status-box" class="status-box">Đang kiểm tra server...</div>
@@ -90,12 +91,17 @@
   <label class="field-label" for="server-url">Địa chỉ Dashboard (Render hoặc tên miền riêng)</label>
   <input id="server-url" type="text" value="https://pythaverse-airoc-chatbox.onrender.com" placeholder="https://pythaverse-airoc-chatbox.onrender.com" />
 
-  <label class="field-label" for="bridge-key">Bridge API Key (lấy ở Render → Environment → BRIDGE_API_KEY)</label>
-  <input id="bridge-key" type="password" placeholder="Dán BRIDGE_API_KEY từ Render" />
+  <label class="field-label" for="bridge-key">Bridge API Key (Dashboard → tab Kết nối kênh)</label>
+  <input id="bridge-key" type="password" placeholder="Bấm Tự lấy Key (Admin) hoặc dán BRIDGE_API_KEY" />
 
   <div class="btn-row">
-    <button id="save-btn" class="btn-save">Lưu cấu hình</button>
-    <button id="open-dashboard-btn" class="btn-primary">Mở Dashboard duyệt</button>
+    <button id="use-render-btn" class="btn-soft" type="button">☁️ Dùng link Render</button>
+    <button id="auto-pair-btn" class="btn-soft" type="button">🔑 Tự lấy Key (Admin)</button>
+  </div>
+
+  <div class="btn-row">
+    <button id="save-btn" class="btn-save" type="button">Lưu cấu hình</button>
+    <button id="open-dashboard-btn" class="btn-primary" type="button">Mở Dashboard duyệt</button>
   </div>
 
   <div id="save-msg" class="hint"></div>

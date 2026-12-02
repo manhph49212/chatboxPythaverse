@@ -410,7 +410,51 @@ async function run() {
         assert.ok(fs.existsSync(path.join(extDir, f)), `Missing extension file ${f}`);
       }
 
-      // 12. Two-way Extension Bridge end-to-end flow (heartbeat -> incoming -> approve -> outbox -> ack)
+      // 12. Two-way Extension Bridge end-to-end flow (admin-key + heartbeat -> incoming -> approve -> outbox -> ack)
+      const adminKeyRes = await fetch(`${baseUrl}/api/bridge/admin-key`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(adminKeyRes.status, 200);
+      const adminKeyJson = (await adminKeyRes.json()) as {
+        ok: boolean;
+        bridgeApiKey: string;
+        required: boolean;
+      };
+      assert.equal(adminKeyJson.ok, true);
+      assert.equal(adminKeyJson.bridgeApiKey, 'test_bridge_key_999');
+      assert.equal(adminKeyJson.required, true);
+
+      // Reviewer must receive 403 on /api/bridge/admin-key
+      await fetch(`${baseUrl}/api/users`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          username: 'reviewer.check',
+          displayName: 'Reviewer Check',
+          password: 'password123',
+          role: 'reviewer',
+        }),
+      });
+      const revLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: 'reviewer.check', password: 'password123' }),
+      });
+      assert.equal(revLoginRes.status, 200);
+      const revCookie = (revLoginRes.headers.get('set-cookie') ?? '').split(';')[0];
+      const revKeyRes = await fetch(`${baseUrl}/api/bridge/admin-key`, {
+        headers: { Cookie: revCookie },
+      });
+      assert.equal(revKeyRes.status, 403, 'Reviewer must not access admin bridgeApiKey');
+
+      // Cookie-authenticated heartbeat works without X-Bridge-Key
+      const cookieHbRes = await fetch(`${baseUrl}/api/bridge/heartbeat`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ platform: 'Meta Business Suite' }),
+      });
+      assert.equal(cookieHbRes.status, 200);
+
       const bridgeHeaders = {
         'Content-Type': 'application/json',
         'X-Bridge-Key': 'test_bridge_key_999',

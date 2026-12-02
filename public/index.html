@@ -197,6 +197,26 @@
     <section id="tab-setup" class="tab-panel">
       <div class="panel setup-panel">
         <h2>🔌 Hướng dẫn kết nối các kênh chat thật</h2>
+        <div id="admin-bridge-box" class="setup-card hidden" style="margin-bottom:16px;border:2px solid #93c5fd;background:#f8fbff;">
+          <h3>🔑 Kết nối nhanh Chrome Extension (Admin)</h3>
+          <div id="setup-bridge-status" class="muted" style="margin-bottom:10px;font-weight:600;">Đang kiểm tra trạng thái Extension...</div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label for="setup-server-url">Server URL (dán vào ô "Địa chỉ Dashboard" của Extension)</label>
+            <div style="display:flex;gap:8px;">
+              <input id="setup-server-url" type="text" readonly style="flex:1;" />
+              <button id="btn-copy-server-url" type="button" class="btn btn-secondary">📋 Copy URL</button>
+            </div>
+          </div>
+          <div class="form-group" style="margin-bottom:10px;">
+            <label for="setup-bridge-key">Bridge API Key (<code>BRIDGE_API_KEY</code> trên server)</label>
+            <div style="display:flex;gap:8px;">
+              <input id="setup-bridge-key" type="password" readonly style="flex:1;" />
+              <button id="btn-toggle-bridge-key" type="button" class="btn btn-secondary">👁️ Hiện</button>
+              <button id="btn-copy-bridge-key" type="button" class="btn btn-primary">📋 Copy Key</button>
+            </div>
+          </div>
+          <p class="muted" style="margin:0;font-size:12.5px;">Cách nhanh nhất: Bấm icon Extension 🤖 ở góc phải Chrome → bấm <strong>☁️ Dùng link Render</strong> → bấm <strong>🔑 Tự lấy Key (Admin)</strong> (hoặc dán Key ở trên) → <strong>Lưu cấu hình</strong>.</p>
+        </div>
         <div class="setup-grid">
           <div class="setup-card">
             <h3>1. Chrome Extension Tự Đồng Bộ (Không cần mã Facebook)</h3>

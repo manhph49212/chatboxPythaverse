@@ -592,11 +592,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.3 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.4 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.3</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.4</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -679,6 +679,8 @@
     let sidebarInitialized = false;
     let autoSyncEnabled = true;
 
+    let lastConnectionOk = true;
+
     function showLocalToast(msg) {
       toast.textContent = msg;
       if (toastTimer) clearTimeout(toastTimer);
@@ -687,14 +689,33 @@
       }, 4500);
     }
 
+    function setConnectionState(ok, errorMsg = '') {
+      lastConnectionOk = ok;
+      if (!ok) {
+        fabBtn.textContent = '🤖 AIROC v1.4 · ⚠️ Lỗi nối';
+        fabBtn.style.background = 'linear-gradient(135deg, #dc2626, #ea580c)';
+        syncStatusText.textContent = `🔴 ${errorMsg || 'Chưa nối được Dashboard'}`;
+        return;
+      }
+      fabBtn.style.background = '';
+      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.4 · Auto' : '🤖 AIROC v1.4';
+      if (syncStatusText.textContent.startsWith('🔴')) {
+        syncStatusText.textContent = autoSyncEnabled
+          ? '🟢 Tự động đẩy tin về Dashboard'
+          : '⏸️ Đang tắt tự động đồng bộ';
+      }
+    }
+
     async function refreshExtensionSettings() {
       const resp = await sendRuntimeMessage({ type: 'GET_SETTINGS' });
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
-        fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.3 · Auto' : '🤖 AIROC v1.3';
-        syncStatusText.textContent = autoSyncEnabled
-          ? '🟢 Tự động đẩy tin về Dashboard'
-          : '⏸️ Đang tắt tự động đồng bộ';
+        if (lastConnectionOk) {
+          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.4 · Auto' : '🤖 AIROC v1.4';
+          syncStatusText.textContent = autoSyncEnabled
+            ? '🟢 Tự động đẩy tin về Dashboard'
+            : '⏸️ Đang tắt tự động đồng bộ';
+        }
       }
     }
 
@@ -787,20 +808,26 @@
       return { row, displayName, previewText, threadId, threadUrl, isUnread };
     }
 
-    async function scanInboxSidebar() {
+    async function scanInboxSidebar(forcePush = false) {
       const rows = collectSidebarRows();
-      if (rows.length === 0) return;
+      if (rows.length === 0) return { pushed: 0, error: null };
 
       const toSync = [];
+      let forceCandidates = 0;
       for (const row of rows) {
         const parsed = parseSidebarRow(row);
         if (!parsed) continue;
         const prev = seenSidebarPreviews.get(parsed.threadId);
         seenSidebarPreviews.set(parsed.threadId, parsed.previewText);
 
-        const shouldPush = !sidebarInitialized
+        let shouldPush = !sidebarInitialized
           ? parsed.isUnread
           : prev === undefined || prev !== parsed.previewText || parsed.isUnread;
+
+        if (forcePush && !shouldPush && forceCandidates < 5) {
+          shouldPush = true;
+          forceCandidates += 1;
+        }
 
         if (!shouldPush) continue;
         const extId = `ext_sb_${info.key}_${parsed.threadId}_${simpleHash(parsed.previewText)}`;
@@ -810,9 +837,12 @@
           ...parsed,
           externalMessageId: extId,
         });
+        if (forcePush && toSync.length >= 5) break;
       }
 
       sidebarInitialized = true;
+      let pushed = 0;
+      let lastError = null;
       for (const item of toSync) {
         const res = await sendRuntimeMessage({
           type: 'BRIDGE_SYNC_INCOMING',
@@ -832,12 +862,19 @@
           },
         });
         if (res.ok) {
+          setConnectionState(true);
           syncedMessageIds.add(item.externalMessageId);
           if (res.data?.ingestedCount > 0) {
+            pushed += res.data.ingestedCount;
             syncStatusText.textContent = `🟢 Đã đẩy tin mới từ ${item.displayName}`;
           }
+        } else {
+          lastError = res.error || 'Lỗi đồng bộ Dashboard.';
+          setConnectionState(false, lastError);
+          break;
         }
       }
+      return { pushed, error: lastError };
     }
 
     async function syncActiveThread(forceReport = false) {
@@ -845,14 +882,12 @@
       latestContextMessages = ctx.messages || [];
 
       if (!ctx.messages || ctx.messages.length === 0) {
-        if (forceReport) showLocalToast('Chưa thấy tin nhắn nào ở hội thoại đang mở.');
-        return;
+        return { ingested: 0, alreadySynced: false, empty: true, error: null };
       }
 
       const unsynced = ctx.messages.filter((m) => !syncedMessageIds.has(m.externalMessageId));
       if (unsynced.length === 0) {
-        if (forceReport) showLocalToast('Hội thoại hiện tại đã được đồng bộ lên Dashboard.');
-        return;
+        return { ingested: 0, alreadySynced: true, empty: false, error: null };
       }
 
       // Only auto-push if there's at least one unsynced message (usually parent question)
@@ -869,17 +904,24 @@
       });
 
       if (res.ok) {
+        setConnectionState(true);
         for (const m of unsynced) {
           syncedMessageIds.add(m.externalMessageId);
         }
-        if (res.data?.ingestedCount > 0) {
+        const count = res.data?.ingestedCount ?? 0;
+        if (count > 0) {
           syncStatusText.textContent = `🟢 Đã đẩy tin của ${ctx.displayName} lên Dashboard`;
-          if (forceReport) showLocalToast(`Đã đồng bộ ${res.data.ingestedCount} tin nhắn lên Dashboard!`);
+          if (forceReport) showLocalToast(`Đã đồng bộ ${count} tin nhắn lên Dashboard!`);
         }
-      } else if (forceReport) {
-        syncStatusText.textContent = '🔴 Chưa nối được Dashboard';
-        showLocalToast(res.error || 'Lỗi kết nối Dashboard.');
+        return { ingested: count, alreadySynced: false, empty: false, error: null };
       }
+
+      const errMsg = res.error || 'Lỗi kết nối Dashboard.';
+      setConnectionState(false, errMsg);
+      if (forceReport) {
+        showLocalToast(errMsg);
+      }
+      return { ingested: 0, alreadySynced: false, empty: false, error: errMsg };
     }
 
     async function sendHeartbeat() {
@@ -888,9 +930,9 @@
         payload: { platform: info.label, tabUrl: location.href },
       });
       if (!resp.ok) {
-        syncStatusText.textContent = '🔴 Chưa bật server Dashboard';
-      } else if (autoSyncEnabled && syncStatusText.textContent.startsWith('🔴')) {
-        syncStatusText.textContent = '🟢 Tự động đẩy tin về Dashboard';
+        setConnectionState(false, resp.error || 'Chưa nối được Dashboard');
+      } else {
+        setConnectionState(true);
       }
     }
 
@@ -926,7 +968,27 @@
     });
 
     readBtn.addEventListener('click', readFromPage);
-    syncNowBtn.addEventListener('click', () => void syncActiveThread(true));
+    syncNowBtn.addEventListener('click', async () => {
+      syncNowBtn.disabled = true;
+      syncNowBtn.textContent = '⏳ Đang đẩy...';
+      try {
+        const activeRes = await syncActiveThread(true);
+        const sbRes = await scanInboxSidebar(true);
+        const total = (activeRes?.ingested || 0) + (sbRes?.pushed || 0);
+        if (activeRes?.error || sbRes?.error) {
+          showLocalToast(activeRes?.error || sbRes?.error);
+        } else if (total > 0) {
+          showLocalToast(`✅ Đã đẩy ${total} tin nhắn lên Dashboard!`);
+        } else if (activeRes?.empty) {
+          showLocalToast('Chưa đọc được tin nhắn mới ở hội thoại đang mở.');
+        } else {
+          showLocalToast('Các tin nhắn hiển thị trên màn hình đều đã đồng bộ.');
+        }
+      } finally {
+        syncNowBtn.disabled = false;
+        syncNowBtn.textContent = 'Đồng bộ ngay';
+      }
+    });
 
     draftBtn.addEventListener('click', async () => {
       const q = questionInput.value.trim();

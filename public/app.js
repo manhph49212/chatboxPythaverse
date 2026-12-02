@@ -66,6 +66,7 @@ async function api(url, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && !url.startsWith('/api/auth/login')) {
     state.currentUser = null;
+    $('#admin-bridge-box')?.classList.add('hidden');
     updateUserBar();
     showLoginOverlay();
     throw new Error(data.error || 'Vui lòng đăng nhập.');
@@ -137,18 +138,44 @@ function formatWindowStatus(conv) {
   };
 }
 
+function formatBridgeStatusText(ext) {
+  if (ext?.connected) {
+    const plat = ext.lastPlatform ? ` (${ext.lastPlatform})` : '';
+    return `🟢 Đang kết nối với Chrome Extension${plat} — tin nhắn sẽ tự động đẩy lên Dashboard.`;
+  }
+  return '🔴 Chưa nhận tín hiệu từ Chrome Extension (hãy tải lại Extension v1.4 và cấu hình Server URL + Bridge Key).';
+}
+
 function renderChannelPills(channels) {
   const chPills = $('#channel-pills');
   const extConnected = Boolean(channels?.extension?.connected);
   const extLabel = extConnected ? 'Extension (Đang nối)' : 'Extension';
   chPills.innerHTML = [
-    [extLabel, extConnected],
-    ['Messenger API', channels?.messenger?.configured],
-    ['WhatsApp API', channels?.whatsapp?.configured],
-    ['Telegram API', channels?.telegram?.configured],
+    [extLabel, extConnected, true],
+    ['Messenger API', channels?.messenger?.configured, false],
+    ['WhatsApp API', channels?.whatsapp?.configured, false],
+    ['Telegram API', channels?.telegram?.configured, false],
   ]
-    .map(([name, ok]) => `<span class="ch-dot ${ok ? 'ready' : ''}">${ok ? '●' : '○'} ${esc(name)}</span>`)
+    .map(([name, ok, isExt]) => {
+      const extra = isExt
+        ? ' data-open-setup="1" style="cursor:pointer;" title="Bấm để mở cấu hình & Bridge API Key"'
+        : '';
+      return `<span class="ch-dot ${ok ? 'ready' : ''}"${extra}>${ok ? '●' : '○'} ${esc(name)}</span>`;
+    })
     .join('');
+
+  const extPill = chPills.querySelector('[data-open-setup="1"]');
+  if (extPill) {
+    extPill.addEventListener('click', () => {
+      const setupBtn = $('.tab-btn[data-tab="setup"]');
+      if (setupBtn) setupBtn.click();
+    });
+  }
+
+  const setupStatusEl = $('#setup-bridge-status');
+  if (setupStatusEl && channels?.extension) {
+    setupStatusEl.textContent = formatBridgeStatusText(channels.extension);
+  }
 }
 
 function updatePendingIndicators(stats) {
@@ -658,6 +685,26 @@ async function loadKnowledgeInfo() {
   `;
 }
 
+async function loadAdminBridgeConfig() {
+  const box = $('#admin-bridge-box');
+  if (!box) return;
+  if (state.authEnabled && state.currentUser?.role !== 'admin') {
+    box.classList.add('hidden');
+    return;
+  }
+  try {
+    const data = await api('/api/bridge/admin-key');
+    $('#setup-server-url').value = window.location.origin;
+    const keyInput = $('#setup-bridge-key');
+    keyInput.value = data.bridgeApiKey || '';
+    keyInput.placeholder = data.required ? 'Bridge API Key' : 'Không bắt buộc (đang tắt BRIDGE_API_KEY)';
+    $('#setup-bridge-status').textContent = formatBridgeStatusText(data.extension);
+    box.classList.remove('hidden');
+  } catch {
+    box.classList.add('hidden');
+  }
+}
+
 function setupEvents() {
   // Tabs
   $$('.tab-btn').forEach((btn) => {
@@ -668,8 +715,39 @@ function setupEvents() {
       $(`#tab-${btn.dataset.tab}`).classList.add('active');
       if (btn.dataset.tab === 'simulator') {
         void renderSimulatorPhoneIfMatching();
+      } else if (btn.dataset.tab === 'setup') {
+        void loadAdminBridgeConfig();
       }
     });
+  });
+
+  $('#btn-copy-server-url')?.addEventListener('click', async () => {
+    const val = $('#setup-server-url').value.trim();
+    if (!val) return;
+    await navigator.clipboard.writeText(val);
+    showToast('Đã copy Server URL!', 'success');
+  });
+
+  $('#btn-toggle-bridge-key')?.addEventListener('click', () => {
+    const input = $('#setup-bridge-key');
+    const btn = $('#btn-toggle-bridge-key');
+    if (input.type === 'password') {
+      input.type = 'text';
+      btn.textContent = '🙈 Ẩn';
+    } else {
+      input.type = 'password';
+      btn.textContent = '👁️ Hiện';
+    }
+  });
+
+  $('#btn-copy-bridge-key')?.addEventListener('click', async () => {
+    const val = $('#setup-bridge-key').value.trim();
+    if (!val) {
+      showToast('Server hiện không yêu cầu Bridge Key (đang để trống).', 'info');
+      return;
+    }
+    await navigator.clipboard.writeText(val);
+    showToast('Đã copy Bridge API Key!', 'success');
   });
 
   // Filters
@@ -856,6 +934,7 @@ function setupEvents() {
       state.sse = null;
     }
     state.currentUser = null;
+    $('#admin-bridge-box')?.classList.add('hidden');
     updateUserBar();
     showLoginOverlay();
   });
@@ -1033,8 +1112,8 @@ function setupSse() {
 async function startAuthorizedSession() {
   setupSse();
   const tasks = [loadStatus(), loadConversations(), loadFaqs(), loadKnowledgeInfo()];
-  if (state.currentUser?.role === 'admin') {
-    tasks.push(loadUsers());
+  if (!state.authEnabled || state.currentUser?.role === 'admin') {
+    tasks.push(loadUsers(), loadAdminBridgeConfig());
   }
   await Promise.all(tasks);
 
