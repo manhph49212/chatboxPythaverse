@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pythaverse AIROC 2026 — Hộp thư Duyệt Chatbox Đa kênh</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">🤖</div>
+      <div>
+        <h1>Pythaverse AIROC 2026 — HITL Approval Inbox</h1>
+        <p class="subtitle">AI soạn theo 9 tài liệu thể lệ AIROC · Người duyệt bấm xác nhận mới gửi ra Facebook / WhatsApp / Telegram</p>
+      </div>
+    </div>
+
+    <div class="topbar-status">
+      <span id="ai-pill" class="pill pill-muted">Đang tải AI...</span>
+      <span id="channel-pills" class="channel-pills"></span>
+      <span class="stat-badge"><strong id="stat-pending">0</strong> chờ duyệt</span>
+      <span class="stat-badge stat-sent"><strong id="stat-sent">0</strong> đã gửi hôm nay</span>
+    </div>
+  </header>
+
+  <nav class="main-tabs">
+    <button class="tab-btn active" data-tab="inbox">📥 Hộp thư duyệt</button>
+    <button class="tab-btn" data-tab="simulator">🧪 Giả lập phụ huynh</button>
+    <button class="tab-btn" data-tab="faqs">📚 Kho FAQ chuẩn (<span id="stat-faqs">0</span>)</button>
+    <button id="tab-btn-users" class="tab-btn hidden" data-tab="users">👥 Nhân sự</button>
+    <button class="tab-btn" data-tab="setup">🔌 Hướng dẫn kết nối kênh</button>
+    <div id="user-bar" class="user-bar">
+      <span id="current-user-pill" class="pill pill-muted">Chưa đăng nhập</span>
+      <button id="btn-change-pw" class="btn btn-outline hidden" style="padding:5px 10px;font-size:12px;" type="button">🔑 Đổi mật khẩu</button>
+      <button id="btn-logout" class="btn btn-secondary hidden" style="padding:5px 10px;font-size:12px;" type="button">Đăng xuất</button>
+    </div>
+  </nav>
+
+  <main class="main-content">
+    <!-- TAB 1: UNIFIED APPROVAL INBOX -->
+    <section id="tab-inbox" class="tab-panel active">
+      <div class="inbox-grid">
+        <!-- Left: Conversation List -->
+        <aside class="panel conv-list-panel">
+          <div class="panel-header">
+            <input id="search-input" type="search" placeholder="🔍 Tìm tên phụ huynh hoặc nội dung..." />
+            <div class="filter-row">
+              <button class="filter-chip active" data-status="all">Tất cả</button>
+              <button class="filter-chip" data-status="pending">⏳ Chờ duyệt</button>
+            </div>
+            <div class="filter-row">
+              <button class="channel-chip active" data-channel="all">Mọi kênh</button>
+              <button class="channel-chip" data-channel="messenger">🔵 Messenger</button>
+              <button class="channel-chip" data-channel="whatsapp">🟢 WhatsApp</button>
+              <button class="channel-chip" data-channel="telegram">✈️ Telegram</button>
+              <button class="channel-chip" data-channel="zalo">💬 Zalo</button>
+            </div>
+          </div>
+          <div id="conversation-list" class="conv-list">
+            <div class="empty-state">Chưa có hội thoại nào. Hãy thử gửi tin trong tab <strong>Giả lập phụ huynh</strong>!</div>
+          </div>
+        </aside>
+
+        <!-- Center: Message Timeline -->
+        <section class="panel chat-panel">
+          <div id="chat-header" class="chat-header">
+            <div class="empty-state-inline">Chọn một hội thoại bên trái để xem chi tiết</div>
+          </div>
+          <div id="chat-messages" class="chat-messages"></div>
+          <form id="manual-reply-form" class="manual-reply-bar hidden">
+            <input
+              id="manual-reply-input"
+              type="text"
+              placeholder="Hoặc nhắn trực tiếp bỏ qua AI (sẽ tự hủy nháp đang chờ)..."
+            />
+            <button type="submit" class="btn btn-secondary">Gửi tay</button>
+          </form>
+        </section>
+
+        <!-- Right: AI Draft Review Panel -->
+        <aside class="panel draft-panel">
+          <div class="panel-title-bar">
+            <h2>✍️ Kiểm duyệt câu trả lời AI</h2>
+          </div>
+          <div id="draft-review-body" class="draft-review-body">
+            <div class="empty-state">Khi phụ huynh nhắn tin, bản nháp AI kèm trích dẫn thể lệ AIROC sẽ hiện tại đây để bạn duyệt trước khi gửi.</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: BUILT-IN PARENT SIMULATOR -->
+    <section id="tab-simulator" class="tab-panel">
+      <div class="simulator-layout">
+        <div class="panel sim-controls">
+          <h2>🧪 Giả lập phụ huynh nhắn tin</h2>
+          <p class="muted">Dùng để kiểm tra toàn bộ quy trình: Phụ huynh nhắn → AI soạn nháp → Chưa gửi ngay → Nhân sự duyệt ở tab <strong>Hộp thư duyệt</strong> → Tin nhắn mới hiện về máy phụ huynh.</p>
+
+          <div class="form-group">
+            <label>Kênh giả lập</label>
+            <div class="sim-channel-select">
+              <button type="button" class="sim-ch-btn active" data-sim-ch="messenger">🔵 Facebook Messenger</button>
+              <button type="button" class="sim-ch-btn" data-sim-ch="whatsapp">🟢 WhatsApp</button>
+              <button type="button" class="sim-ch-btn" data-sim-ch="telegram">✈️ Telegram</button>
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="sim-user-id">Mã người dùng giả lập</label>
+              <input id="sim-user-id" type="text" value="sim_messenger_parent_1" />
+            </div>
+            <div class="form-group">
+              <label for="sim-display-name">Tên phụ huynh</label>
+              <input id="sim-display-name" type="text" value="Chị Lan (Phụ huynh)" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>Câu hỏi mẫu thực tế về AIROC 2026 (bấm để gửi nhanh)</label>
+            <div class="quick-prompts">
+              <button type="button" class="prompt-btn" data-prompt="Con mình 10 tuổi, chưa từng lập trình robot bao giờ thì thi bảng nào, dùng robot gì và lệ phí quốc tế là bao nhiêu?">
+                1. Độ tuổi 10t, chưa biết code, bảng nào & lệ phí?
+              </button>
+              <button type="button" class="prompt-btn" data-prompt="Nếu đội Innovator thi 2 robot mà giữa chừng 1 robot bị hỏng thì có được chạy tiếp 1 robot còn lại không, hay phải Reset cả 2?">
+                2. Luật mới 25/11: 1 trong 2 robot bị hỏng xử lý sao?
+              </button>
+              <button type="button" class="prompt-btn" data-prompt="Đội mình bay từ TP.HCM ra Hà Nội để lên Phú Thọ thi thì mang Leanbot và pin lên máy bay thế nào cho đúng quy định?">
+                3. Quy định mang Leanbot & pin lên máy bay?
+              </button>
+              <button type="button" class="prompt-btn" data-prompt="Con mình 14 tuổi muốn thi cả bảng Regular Innovator lẫn bảng Open Category để tăng cơ hội đoạt giải được không?">
+                4. Thi song song cả Regular và Open được không?
+              </button>
+              <button type="button" class="prompt-btn" data-prompt="Hello, our school team from Malaysia wants to join Open Category. What are the 3 submission deliverables and deadline?">
+                5. Câu hỏi tiếng Anh (Open Category submission)?
+              </button>
+              <button type="button" class="prompt-btn" data-prompt="Cho mình hỏi lịch thi và lệ phí riêng của Vòng loại Quốc gia Việt Nam là bao nhiêu, và nếu bé bị ốm sát ngày thi thì có được hoàn phí không?">
+                6. Câu ngoài thể lệ (Vòng VN & hoàn phí → AI cảnh báo)
+              </button>
+            </div>
+          </div>
+
+          <div class="sim-echo-box">
+            <button type="button" id="sim-echo-btn" class="btn btn-outline">
+              🧑‍💼 Giả lập Admin tự trả lời trên Meta Business Suite (Echo)
+            </button>
+            <small class="muted">Dùng để kiểm chứng: nếu nhân sự nhắn trực tiếp trên app Facebook gốc, hệ thống sẽ tự hủy nháp đang chờ để không gửi trùng.</small>
+          </div>
+        </div>
+
+        <div class="panel sim-phone">
+          <div class="sim-phone-header">
+            <span id="sim-phone-badge" class="badge badge-messenger">🔵 Messenger</span>
+            <strong id="sim-phone-title">Fanpage Pythaverse (Góc nhìn Phụ huynh)</strong>
+          </div>
+          <div id="sim-phone-messages" class="sim-phone-messages">
+            <div class="empty-state">Bấm một câu hỏi mẫu bên trái hoặc nhập tin nhắn bên dưới để test.</div>
+          </div>
+          <form id="sim-send-form" class="sim-send-form">
+            <input id="sim-message-input" type="text" placeholder="Nhập tin nhắn như một phụ huynh..." />
+            <button type="submit" class="btn btn-primary">Gửi</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: APPROVED FAQ KNOWLEDGE -->
+    <section id="tab-faqs" class="tab-panel">
+      <div class="faq-layout">
+        <div class="panel faq-form-panel">
+          <h2>➕ Thêm câu trả lời chuẩn (FAQ)</h2>
+          <p class="muted">Mọi FAQ lưu tại đây sẽ được AI ưu tiên tham chiếu khi soạn nháp các lần sau.</p>
+          <form id="faq-create-form">
+            <div class="form-group">
+              <label for="faq-question">Câu hỏi thường gặp</label>
+              <textarea id="faq-question" rows="3" placeholder="Ví dụ: Vòng loại Việt Nam thi ngày nào?"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="faq-answer">Câu trả lời chuẩn của Pythaverse</label>
+              <textarea id="faq-answer" rows="5" placeholder="Nhập câu trả lời đã được Ban Tổ chức thống nhất..."></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Lưu FAQ chuẩn</button>
+          </form>
+        </div>
+
+        <div class="panel faq-list-panel">
+          <div class="panel-title-bar">
+            <h2>📚 Danh sách FAQ đã duyệt (<span id="faq-count-title">0</span>)</h2>
+          </div>
+          <div id="faq-list" class="faq-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CHANNEL CONNECTION GUIDE -->
+    <section id="tab-setup" class="tab-panel">
+      <div class="panel setup-panel">
+        <h2>🔌 Hướng dẫn kết nối các kênh chat thật</h2>
+        <div class="setup-grid">
+          <div class="setup-card">
+            <h3>1. Chrome Extension Tự Đồng Bộ (Không cần mã Facebook)</h3>
+            <ul>
+              <li>Mở <code>chrome://extensions</code> → bật <strong>Developer mode</strong> → bấm <strong>Load unpacked</strong> → chọn thư mục <code>chrome-extension</code>.</li>
+              <li>Mở hộp thư Facebook (<code>business.facebook.com</code>), WhatsApp Web, Telegram Web hoặc Zalo Web.</li>
+              <li>Extension tự đọc tin nhắn đẩy về Dashboard này để bạn duyệt; khi bạn bấm <strong>✅ Duyệt &amp; Gửi</strong>, Extension tự điền &amp; gửi lại sang Facebook.</li>
+              <li>Khi có tên miền riêng (vd: <code>https://chatbox.pythaverse.vn</code>), chỉ cần bấm icon Extension đổi <strong>Server URL</strong> là xong.</li>
+            </ul>
+          </div>
+          <div class="setup-card">
+            <h3>2. Google Gemini API (Sinh nháp thông minh)</h3>
+            <ul>
+              <li>Sao chép <code>.env.example</code> thành <code>.env</code>.</li>
+              <li>Điền <code>GEMINI_API_KEY</code> (lấy tại Google AI Studio).</li>
+              <li>Hệ thống tự nạp toàn bộ <code>knowledge/airoc-2026-knowledge-base.md</code> (tổng hợp từ 9 PDF chính thức của <code>airoc.space/airoc</code>).</li>
+            </ul>
+          </div>
+          <div class="setup-card">
+            <h3>3. Telegram Bot Webhook (Tùy chọn)</h3>
+            <ul>
+              <li>Chat với <code>@BotFather</code> → <code>/newbot</code> lấy <code>TELEGRAM_BOT_TOKEN</code>.</li>
+              <li>Mở HTTPS tunnel trỏ về cổng <code>3000</code>, đăng ký Webhook URL: <code>https://YOUR_DOMAIN/webhooks/telegram</code>.</li>
+              <li>Gửi header bảo mật <code>TELEGRAM_WEBHOOK_SECRET</code> khi gọi <code>setWebhook</code>.</li>
+            </ul>
+          </div>
+          <div class="setup-card">
+            <h3>4. Facebook &amp; WhatsApp Webhook API (Tùy chọn)</h3>
+            <ul>
+              <li>Tạo Meta App (Business) nếu muốn server chạy ngầm không cần mở trình duyệt.</li>
+              <li>Callback URL: <code>https://YOUR_DOMAIN/webhooks/messenger</code> và <code>/webhooks/whatsapp</code>.</li>
+              <li>Subscribe <code>messages</code>, <code>messaging_postbacks</code>, và <code>message_echoes</code>.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="knowledge-box">
+          <h3>📄 Kho tri thức đang nạp</h3>
+          <div id="knowledge-summary-box" class="muted">Đang tải...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: STAFF MANAGEMENT (ADMIN ONLY) -->
+    <section id="tab-users" class="tab-panel">
+      <div class="faq-layout">
+        <div class="panel faq-form-panel">
+          <h2>➕ Tạo tài khoản nhân sự duyệt</h2>
+          <p class="muted">Mỗi nhân sự dùng tài khoản riêng để phân biệt người duyệt và tránh sửa trùng cùng lúc.</p>
+          <form id="user-create-form">
+            <div class="form-group">
+              <label for="new-username">Tên đăng nhập (chữ thường, không dấu)</label>
+              <input id="new-username" type="text" placeholder="vd: mai.pythaverse" required />
+            </div>
+            <div class="form-group">
+              <label for="new-display-name">Tên hiển thị</label>
+              <input id="new-display-name" type="text" placeholder="vd: Cô Mai (Tư vấn)" required />
+            </div>
+            <div class="form-group">
+              <label for="new-password">Mật khẩu (tối thiểu 6 ký tự)</label>
+              <input id="new-password" type="password" placeholder="••••••" required />
+            </div>
+            <div class="form-group">
+              <label for="new-role">Quyền</label>
+              <select id="new-role" class="select-input">
+                <option value="reviewer">Nhân sự duyệt (Reviewer)</option>
+                <option value="admin">Quản trị viên (Admin)</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Tạo tài khoản</button>
+          </form>
+        </div>
+
+        <div class="panel faq-list-panel">
+          <div class="panel-title-bar">
+            <h2>👥 Danh sách tài khoản Pythaverse</h2>
+          </div>
+          <div id="users-list" class="faq-list"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- LOGIN OVERLAY -->
+  <div id="login-overlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <div style="font-size:28px;margin-bottom:6px;">🤖</div>
+      <h2>Đăng nhập Pythaverse AIROC</h2>
+      <p class="muted">Chỉ nhân sự được cấp tài khoản mới xem và duyệt trả lời tin nhắn phụ huynh.</p>
+      <form id="login-form">
+        <div class="form-group">
+          <label for="login-username">Tên đăng nhập</label>
+          <input id="login-username" type="text" autocomplete="username" placeholder="admin" required />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Mật khẩu</label>
+          <input id="login-password" type="password" autocomplete="current-password" placeholder="••••••" required />
+        </div>
+        <div id="login-error" class="alert-box hidden" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b;"></div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;">Đăng nhập</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- CHANGE PASSWORD MODAL -->
+  <div id="change-pw-overlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <h2>🔑 Đổi mật khẩu</h2>
+      <form id="change-pw-form">
+        <div class="form-group">
+          <label for="cpw-current">Mật khẩu hiện tại</label>
+          <input id="cpw-current" type="password" required />
+        </div>
+        <div class="form-group">
+          <label for="cpw-next">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+          <input id="cpw-next" type="password" required />
+        </div>
+        <div id="cpw-error" class="alert-box hidden" style="background:#fef2f2;border-color:#fca5a5;color:#991b1b;"></div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="cpw-cancel" class="btn btn-secondary" style="flex:1;">Hủy</button>
+          <button type="submit" class="btn btn-primary" style="flex:1;">Lưu mật khẩu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

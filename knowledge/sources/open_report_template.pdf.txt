@@ -1,0 +1,203 @@
+--- PAGE 1 ---
+ 
+ 
+ 
+AIROC 2026 OPEN CATEGORY — EXECUTIVE JUDGING BRIEF 
+Project Theme: “Synapse City 2050” | Compact 3-Page Participant Dossier for Judging Panel 
+Evaluation 
+Project Title: [ Insert Title Here ] 
+Team Name & ID: [ Team Name ] | ID: [ ### ] 
+School & Country: [ School Name, City, Country ] 
+Category / Division: Open Category (Synapse City 2050) 
+Team Members & Roles: 1. [Name - Leader/Hardware]  2. [Name - 
+Software]  3. [Name - Pitch/System] 
+Coach / Mentor: [ Coach Name ] 
+ 
+PAGE 1: PROBLEM STATEMENT & URBAN CONTEXT (Rubric Category 1 — 30%) 
+[Rubric Criteria Mapped: 1.1 Problem Definition, 1.2 Depth of Problem, 1.3 Research & SDGs, 1.4 Target User Focus] 
+1.1 Executive Summary (Concise overview of Synapse City 2050 urban challenge & proposed solution): 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+1.2 Specific Problem Statement & Context (Where, when, and under what operational conditions it occurs): 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+Sustainable Development Goals (SDGs) Mapping 
+Affected User /  Group 
+Primary Pain Point / Need 
+Mapped SDG & Target 
+Supporting Research / Verified 
+Evidence 
+Primary Users (e.g., Urban 
+Commuters) 
+Excessive transit delays & 
+unpredicted stops. 
+SDG 11: Target 11.2 (Sustainable 
+Transport) 
+Municipal Data: 42-min daily peak 
+traffic delay. 
+City Operators / Emergency 
+Services 
+Gridlock delays emergency 
+response times. 
+SDG 9: Target 9.1 (Resilient 
+Infrastructure) 
+Field Survey: Response time 
+exceeds target by 8 min. 
+[ Stakeholder Group ] 
+[ Need / Pain Point ] 
+[ Mapped SDG & Target ] 
+[ Research Statistic / Citation ] 
+1.3 Synthesis of Research Findings & Consequence Analysis (Why current solutions fail & risks if unaddressed): 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+PAGE 2: SYSTEM DESIGN & CPS ARCHITECTURE (Rubric Category 2 & 4 — 53%) 
+[Rubric Criteria Mapped: 2.1 Concept, 2.2 Trade-offs, 2.5 Integration, 2.6 Software, 2.9 Leanbot, 4.1 CPS, 4.2 Twin, 4.3 AI/IoT] 
+2.1 Proposed Solution & Core Value Proposition ('How Might We' challenge response): 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+Technology Implementation & Hardware/Software Architecture 
+Technology Domain 
+Implemented? 
+Hardware / Software / 
+Protocol Used 
+Specific Role in System 
+Architecture 
+Evidence / Appendix 
+Link 
+Leanbot Platform 
+(Mandatory) 
+Yes 
+Leanbot Kit + C++ / Blockly 
+logic 
+Primary mobile robotic 
+agent & local sensor hub 
+Appendix A - Code 
+AI & Intelligent Decisioning 
+Yes / No 
+[ e.g., OpenCV / State 
+Machine Logic ] 
+[ Real-time traffic condition 
+classification ] 
+Appendix B - Logic 
+ 
+
+--- PAGE 2 ---
+ 
+IoT & Cloud Telemetry 
+Yes / No 
+[ e.g., MQTT / Node-RED 
+Dashboard ] 
+[ Bi-directional cloud data 
+publishing ] 
+Appendix C - Telemetry 
+Digital Twin / Virtual Sync 
+Yes / No 
+[ e.g., Leanbot IDE 3D 
+Mirror / WebGL ] 
+[ Real-time virtual model 
+state representation ] 
+Appendix D - Screenshots 
+Cyber-Physical System (CPS) Yes / No 
+[ Closed-loop 
+sensor-actuator feedback ] 
+[ Physical action based on 
+digital processing ] 
+Appendix D - Diagrams 
+⚠️ ORGANIZER CLARIFICATION NOTE (Criterion 4.2 - Digital Twin): Digital Twin synchronization is scored under 4.2 if 
+implemented. Teams not utilizing Digital Twin features should confirm judging evaluation details with competition organizers. 
+2.2 System Workflow & Control Logic (Explain physical-digital feedback loop & algorithm state flow): 
+_________________________________________________________________________________ 
+_________________________________________________________________________________ 
+PAGE 3: PROTOTYPE TESTING, IMPACT & PITCH PLANNER (Rubric Category 2 & 3 — 
+32%) 
+[Rubric Criteria Mapped: 2.3 Team Work, 2.4 Impact, 2.7 Data/Testing, 2.8 Criteria, 2.10 Functionality, 2.11 Log, 3.1-3.4 Pitch & Poster] 
+Prototype Iteration & Verified Testing Matrix 
+Test ID 
+Feature / Function 
+Tested 
+Benchmark Target 
+Actual Measured 
+Result 
+Pass / Fail 
+Engineering 
+Iteration Made 
+T-01 
+Emergency Stopping 
+Distance 
+< 10 cm stopping 
+distance 
+Avg stopping distance: 
+6.2 cm 
+PASS 
+Reinforced wheel 
+traction grip. 
+T-02 
+IoT Sensor Data Sync 
+0% packet loss in 1-hr 
+run 
+99.94% packet delivery 
+rate 
+PASS 
+Optimized MQTT 
+packet payload size. 
+T-03 
+[ Feature Name ] 
+[ Target Criteria ] 
+[ Measured Result ] 
+[ Status ] 
+[ Engineering Change ] 
+Project Development Timeline 
+Phases / Date 
+Development Milestone 
+Output/Evidence 
+Challenges and Improvement 
+1 
+Problem identification and research 
+Research notes and resources 
+Identify gaps, limitations and difficulties 
+2 
+Concept development and system design Design sketches and architecture 
+Encountered limitations and technical 
+constraints 
+3 
+Hardware and software development 
+Prototype and code 
+Programming error, compatibility issues, 
+and components problems  
+4 
+Testing and refinement 
+Test results and iteration records 
+Identify gaps, system error, unexpected 
+test results 
+5 
+Find validation and preparation 
+Final Prototype and presentation 
+Technical errors, system improvement 
+and refining results 
+Demonstrated vs. Expected Impact & Practical Scalability 
+Impact Dimension 
+Demonstrated Result (Tested 
+Evidence) 
+Expected Impact (Citywide 
+Scale) 
+Deployment Limits / Risks 
+Urban Mobility 
+18% wait time reduction in 
+simulation 
+Potential 25% citywide delay 
+reduction 
+Requires 80% municipal signal 
+adoption. 
+Sustainability 
+12W power saving in idle mode test 15% grid load reduction for lighting 
+Requires solar power integration. 
+Social / Safety 
+5 user tests validated emergency 
+override 
+Enhanced pedestrian safety in busy 
+zones 
+Requires audio prompt localized 
+tuning. 
+ 
+ 

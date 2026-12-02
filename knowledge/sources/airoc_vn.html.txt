@@ -1,0 +1,4 @@
+404
+Tên miền của bạn đã được trỏ thành công!
+Vui lòng xuất bản Landing Page với tên miền trên để sử dụng dịch vụ.
+Xin cám ơn!

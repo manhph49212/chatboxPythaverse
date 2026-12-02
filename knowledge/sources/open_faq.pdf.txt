@@ -1,0 +1,243 @@
+--- PAGE 1 ---
+ 
+AIROC INTERNATIONAL 2026 
+Open Category - Synapse City 2050 
+FREQUENTLY ASKED QUESTIONS (V2) 
+ 
+Document Status & Scope: This document serves as the official AIROC International 2026 Open Category FAQ. 
+All directives herein reconcile prior discrepancies between the Project Submission Guidelines and Rubrics Guideline V2. 
+Teams and judges must refer to this document for clarified compliance rules. 
+1. COMPETITION THEME & PROJECT SCOPE 
+ID 
+QUESTION 
+OFFICIAL DIRECTIVES & GUIDANCE 
+1.1 
+Are teams strictly limited to the 7 
+designated UN SDGs? 
+NO.  While the 7 Focus SDGs (SDG 3, 6, 7, 9, 11, 12, 13) are primary target 
+areas, teams may address any broader urban challenge within the 
+"Synapse City 2050" framework. Selecting an SDG outside the 7 focus areas 
+will not result in disqualification, but receives a maximum score cap of 2/5 
+under Rubric Criterion 1.1. 
+1.2 
+Can a project address multiple SDGs 
+simultaneously? 
+YES.  Projects addressing multi-faceted urban issues (e.g., smart waste 
+management touching SDG 11 Sustainable Cities and SDG 12 Responsible 
+Consumption) are encouraged. Teams should highlight primary and 
+secondary SDG alignments in their report. 
+1.3 
+Is a specific physical robot task 
+(e.g., picking, carrying) required? 
+NO.  Rules do not mandate specific mechanical maneuvers like gripping or 
+sorting. The functionality depends on the specific urban challenge selected 
+by the team. 
+1.4 
+Are concept-only or purely software 
+projects acceptable? 
+NO.  Purely theoretical designs, software simulations, or static display 
+models are non-compliant. Every team must present a physical, fully 
+operational prototype during judging. 
+1.5 
+What are the requirements for team 
+composition and supervision? 
+Each team must consist of 2 to 4 student members within the designated 
+age bracket (ages 13–20). A teacher, mentor, or coach may serve as the 
+official supervisor for multiple teams from the same school or institution. 
+1.6 
+Are teams permitted to use fully 
+pre-built commercial robot kits? 
+While third-party electronic components, microcontrollers (ESP32, 
+Raspberry Pi, Arduino, etc.), and structural parts are allowed alongside the 
+mandatory Leanbot, using complete off-the-shelf pre-assembled 
+commercial robot kits without custom student engineering is discouraged 
+and will yield low scores under engineering craftsmanship. 
+1.7 
+Who retains the Intellectual Property 
+(IP) rights of submitted work? 
+Students and their institutions retain 100% intellectual property ownership 
+of their inventions, designs, and source code. By participating, teams grant 
+Pythaverse non-exclusive rights to feature project materials for educational 
+and promotional showcase purposes. 
+ 
+ 
+
+--- PAGE 2 ---
+ 
+2. TECHNICAL REQUIREMENTS & TECHNOLOGY INTEGRATION 
+ID 
+QUESTION 
+OFFICIAL DIRECTIVES & GUIDANCE 
+2.1 
+Is using a Pythaverse Leanbot robot 
+mandatory? 
+YES.  Each project MUST incorporate at least one (1) Pythaverse Leanbot as 
+part of the solution. 
+2.2 
+Can teams use additional controllers, 
+microcomputers, or hardware? 
+YES.  Teams are permitted to expand their hardware stack using additional 
+microcontrollers (ESP32, Arduino, Raspberry Pi, etc.), custom sensors, and 
+actuators alongside Leanbot, provided Leanbot is included. 
+2.3 
+Are AI, IoT, and Digital Twin ALL 
+mandatory? 
+NO.  Teams are not penalized for omitting a technology pillar if it is 
+unnecessary for their solution. Scoring evaluates the quality and relevance 
+of demonstrated technologies rather than superficial crowding. 
+2.4 
+Can the robot be manually driven using 
+a remote or mobile app during the 
+demonstration? 
+NO.  Manual remote control during the demonstration is strictly 
+prohibited. The system must execute its operational cycle autonomously. 
+Pressing a physical button or starting a script to initiate autonomous 
+execution is permitted. 
+2.5 
+Does a Digital Twin have to be a full 3D 
+CAD simulation model? 
+NO.  A Digital Twin may consist of an interactive web dashboard, a 
+graphical telemetry display, or a 2D/3D simulator. The requirement is 
+near-real-time data synchronization between physical & virtual interfaces. 
+2.6 
+What happens if our prototype 
+experiences a hardware breakdown 
+right before judging? 
+Notify a tournament marshal immediately. Teams experiencing critical 
+hardware issues will be granted a short emergency recovery window or 
+reassigned to the end of their judging block at the discretion of the Head 
+Judge. Judges will evaluate troubleshooting and technical recovery under 
+Criterion 2.10 (Resilience and Resolve). 
+2.7 
+What are the power safety and 
+electrical voltage limits? 
+Prototypes must use an independent power supply operating within 
+12–24V DC. Hazardous power sources, high-voltage AC, and combustible 
+energy sources are strictly prohibited. 
+ 
+All robot I/O signals must comply with 5V DC logic levels. Direct connection 
+of 12V or 24V signals to 5V I/O pins is prohibited. Appropriate voltage 
+converters or level-shifting circuits must be used when necessary. Proper 
+grounding and voltage compatibility must be ensured before powering on 
+the system. 
+2.8 
+Can the prototype run on continuous 
+outlet power during judging, or must it 
+use batteries? 
+During live autonomous demonstrations, prototypes must operate using 
+an independent power supply, such as batteries or a dedicated DC power 
+supply. Direct connection to competition booth electrical outlets for robot 
+operation is not permitted. 
+ 
+Laptops, monitors, and other display equipment may use the booth’s 
+electrical outlets. 
+ 
+
+--- PAGE 3 ---
+ 
+3. EXHIBITION BOOTH & VENUE LOGISTICS 
+ID 
+QUESTION 
+OFFICIAL DIRECTIVES & GUIDANCE 
+3.1 
+What are the exact booth dimensions 
+and project footprint limits? 
+The official booth space is approximately 2 meters × 2 meters. The 
+allowable footprint for the physical project prototype is 1.2 meters × 1.2 
+meters. All equipment must remain strictly within booth boundaries. 
+3.2 
+Can teams bring power extension cords 
+or power strips to their booth? 
+Individual booth space will be provided with at least 1 power socket. 
+A maximum of 1 power extension cord per Open Category team is 
+allowed due to electrical safety concerns.  Teams are recommended to rely 
+on pre-charged power banks. 
+3.3 
+Will internet or Wi-Fi be provided at 
+the exhibition hall? 
+Venue Wi-Fi is available but prone to heavy congestion. Teams requiring 
+IoT cloud updates or Digital Twin telemetry MUST bring their own 
+dedicated mobile hotspot to guarantee network connection during 
+judging. 
+3.4 
+What is the official role and boundary 
+of coaches/mentors on event day? 
+Coaches and parents may assist with heavy lifting and physical booth setup 
+during official setup hours. However, during live exhibition and judging 
+sessions, adult mentors are strictly prohibited from assembling, 
+programming, or operating the booth setup. All presentation and technical 
+defense must be performed exclusively by student team members. 
+4. PROJECT DELIVERABLES & SUBMISSION 
+ID 
+QUESTION 
+OFFICIAL DIRECTIVES & GUIDANCE 
+4.1 
+What are the mandatory pre-event 
+digital submission items? 
+Teams must submit three digital deliverables, latest by 17-Nov-2026: 
+• Project Report: maximum 10 pages (PDF link). 
+• Project Video: 2–3 minute video (Video or YouTube link). 
+• Poster: A1 or A0 size (PDF link). 
+4.2 
+Is providing an open-source code 
+repository link mandatory? 
+NO. It is not required to submit source codes. However, to verify coding 
+authenticity, teams must be prepared to show & walk through their source 
+code on the computer if requested by the judges during the Q&A defense. 
+4.3 
+Are AI-assisted tools (e.g., ChatGPT, 
+Copilot) permitted? 
+YES. AI coding, design, and research tools are permitted. However, teams 
+must explicitly disclose and credit AI tool usage in their Project Report and 
+be fully capable of explaining all code logic during judging. 
+4.4 
+What happens if a submitted link is 
+broken? 
+Teams must verify public permissions prior to submission, to avoid broken 
+or password-protected links. This is why providing a valid contact email is 
+critical, as it allows judges to quickly communicate with the team after 
+submission to resolve any access issues. 
+4.5 
+Can a team show backup video footage 
+during judging if environmental issues 
+cause a live failure during Prototype 
+Demonstration? 
+The primary evaluation requires a live autonomous demonstration. 
+However, if venue environmental issues (e.g., severe Wi-Fi congestion or 
+ambient lighting, etc.) impairs a sensor or connectivity, judges may review 
+recorded footage as supporting evidence. 
+ 
+
+--- PAGE 4 ---
+ 
+5. COMPETITION & JUDGING PROTOCOLS 
+ID 
+QUESTION 
+OFFICIAL DIRECTIVES & GUIDANCE 
+5.1 
+Can a participant join both the Regular 
+Category and the Open Category? 
+NO. Participants may compete in only one category because the Regular 
+Category and Open Category take place simultaneously. Each participant 
+must choose the category they wish to join. 
+5.2 
+How long is the judging session per 
+team? 
+Judging panels operate on an approximately 15-minute per team 
+schedule, which includes: 
+● 
+Team Pitch & Live Prototype Demo by the team members 
+(approximately 5-10 minutes); 
+● 
+Q&A Interview by the judge panel. 
+5.3 
+What certificates and awards will be 
+issued to participating teams? 
+All registered student participants will receive Certificate of Participation. 
+All registered mentors will receive Certificate of Appreciation. 
+All winning participants will receive Certificate of Achievement & medals. 
+All top 3 participants will receive a Trophy. 
+The teams will be ranked by Champion, 1st Runner-up, 2nd Runner-up, 
+Distinction and Excellence. 
+ 
+ 

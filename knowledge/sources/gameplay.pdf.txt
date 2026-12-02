@@ -1,0 +1,310 @@
+--- PAGE 1 ---
+AIROC 2026
+SYNAPSE CITY
+LEANBOT REGULAR CATEGORY
+OVERVIEW / GAMEPLAY
+(Updated 02 March 2026)
+
+--- PAGE 2 ---
+REDEFINING ROBOTICS COMPETITIONS
+AIROC (AI IoT Robotics Challenge) is a pioneering 
+Cyber-Physical educational platform. We move beyond traditional 
+robot assembly to Physical AI- where robots must 
+●
+"see" (Sensory Intelligence),
+●
+"think" (Autonomous Algorithms), and
+●
+"communicate" (IoT Coordination)
+Goal: Cultivate innovators by bridging classroom learning 
+with authentic, real-world scenarios.
+Shift: From "Code to Run" to "Code to Think".
+ABOUT AIROC
+
+--- PAGE 3 ---
+THE CONTEXT: 2050
+Mega-cities are choked by dense, toxic smog. Human entry into 
+danger zones is impossible. The solution lies in a Cyber-Physical 
+system bridging the Virtual World (Simulation) and the Real 
+World (Action).
+THE MISSION
+Students act as Chief Engineers, orchestrating a fleet of robots 
+to identify, contain, and neutralize pollution sources to restore the 
+blue sky.
+THEME’s STORY: CODE RED
+
+--- PAGE 4 ---
+REGULAR CATEGORY
+(MISSION BASED COMPETITION)
+INTRODUCING
+FULL AUTONOMOUS SOLUTION
+For this year, all competing teams are required to develop fully autonomous 
+robotic systems capable of completing the assigned tasks without any form 
+of human intervention.
+Participants are tasked with completing specific missions 
+within a defined set of rules. Participants must strategize 
+and employ problem-solving skills to accomplish the given 
+missions successfully.
+
+--- PAGE 5 ---
+REGULAR CATEGORIES
+TECHNICAL
+SPECIFICATIONS
+EXPLORER 
+(Age 6-9)
+CREATOR
+(Age 9-12)
+INNOVATOR
+(Age 11-15)
+MASTER
+(Age 15-18)
+Robot Construction or 
+Modification
+Not required / Not applicable
+Leanbot Requirements
+Maximum 1 unit
+Leanbot Standard
+Maximum 2 units
+Leanbot IoT
+Programming Software
+Blockly
+Blockly
+Blockly / C++ / Python
+Blockly / C++ / Python
+Pre-Programming
+Pre-saved program allowed
+REGULAR CATEGORIES & TECHNICAL SPECIFICATIONS
+
+--- PAGE 6 ---
+FIELD TRACK : CITY GRID & FIELD MODEL
+POLLUTION (colored rectangle
+blocks) will be randomly placed in the 4 
+locations of city zones. 
+NEUTRALIZER (colored rectangle
+blocks with white stripe) 
+4 feet
+4 feet
+Block dimensions: (length) 1.5cm x (width) 2.5cm x (height) 7.5 cm
+
+--- PAGE 7 ---
+●
+The track is a tactical grid representing
+8 different CITY ZONES: A through H.
+●
+There are 4 potential pollution site per city zone: 1, 
+2, 3, 4.
+●
+CONTAINMENT AREA: CYAN DIAMOND area within 
+each city zone.
+●
+CRL (Crisis Response Lab): The starting and ending 
+terminal for sample analysis.
+●
+STORAGE AREA: S1 - S6 green rectangle areas that 
+store Neutralizer blocks.
+FIELD TRACK : CITY GRID
+
+--- PAGE 8 ---
+Mission 1: CONTAINMENT 
+Contain each reported pollution (source) to its 
+corresponding Containment Area.
+Mission 2: NEUTRALIZATION
+Neutralize polluted City zones with 
+dedicated neutralizer units.
+Mission 3: ANALYSIS
+Retrieve Pollution samples for further 
+investigation & analysis.
+MISSION OVERVIEW (REGULAR)
+ROBOT ACTIONS
+• TRAVEL to polluted City zone.
+• MOVE Pollution block into dedicated 
+Containment area.
+REQUIREMENTS
+• A Pollution Block is successfully 
+contained when any part of it touches or 
+overlaps the Containment area.
+ROBOT ACTIONS
+• COLLECT Neutralizer unit from Storage 
+area.
+• DELIVER Neutralizer unit to 
+corresponding polluted City zone.
+REQUIREMENTS
+   A Neutralizer unit is successfully
+   deployed, when:
+• any part of it touches or overlaps the 
+Containment Area; and, 
+• its colour matches the colour of the 
+Pollution block within.
+ROBOT ACTIONS
+• TRAVEL to polluted City zone.
+• TRANSPORT the Pollution block to the 
+CRL for analysis.
+REQUIREMENTS
+• A Pollution block is successfully retrieved, 
+when it touches or overlaps the CRL.
+• (for Master category only) An additional 
+Mystery-COLORED POLLUTION block 
+will be added to the challenge.
+The robot should start and finish at the CRL (Crisis Response Lab).
+
+--- PAGE 9 ---
+●
+Objective: obtain the highest score possible within 02 MINUTES.
+●
+The missions may be completed in any sequence, and in any number of times.
+●
+RANDOM locations & pollution types:
+○
+POLLUTED CITY locations (random) will be announced at the start of the competition for all categories.
+○
+POLLUTION types/color (random) will be announced at different intervals for different categories:
+■
+Explorer & Creator: at the start of competition.
+■
+Innovator & Master: after quarantine (before robot execution rounds).
+MISSION OVERVIEW (REGULAR)
+
+--- PAGE 10 ---
+FIELD MODEL & DIFFICULTY SCALE
+Category
+?
+7 Pollutions + 3 neutralisers
+6 Pollutions + 3 neutralisers
+5 Pollutions + 3 neutralisers
+4 Pollutions + 2 neutralisers
+Blocks type & qty
+20%
+6 BLOCKS  +      location  +      color
+35%
+8 BLOCKS  +      location  +      color
+75%
+9 BLOCKS  +      location  +      color
+100%
+10 BLOCKS +      location  +      color  +      MYSTERY
+Random before coding
+Random after quarantine
+Difficulty level based on block qty, location & colors known
+
+--- PAGE 11 ---
+MISSION SCORE MATRIX
+?
+7 Pollutions + 3 neutralisers
+4 Pollutions + 2 neutralisers
+CONTAINMENT
+45 /block
+CONTAINMENT + NEUTRALIZATION
+160 /pair
+RETURN
+40 /BOT
+ANALYSIS
+100 /block
+150 /MYSTERY
+?
+?
+Category Blocks type & qty
+6 Pollutions + 3 neutralisers
+5 Pollutions + 3 neutralisers
+(Note: Obtain the highest score possible within 2 minutes)
+
+--- PAGE 12 ---
+GAME FLOW & STRUCTURE
+1st RANDOM 
+Annoucement
+Announcement of pollution 
+sources Locations (e.g.: H2, 
+C3)
+[Explorer/Creator]
+BLOCK Colors Known
+[Innovator/Master]
+BLOCK Colors UNKNOWN
+PREPARATION
+Coding & Practice
+Teams program Physical 
+Robot. Virtual Leanbot Digital 
+Twin is recommended in 
+planning the best strategy.
+Select fastest routes and 
+calibrate sensors on the 
+practice track.
+QUARANTINE
+Robot Isolation
+Robots are impounded.
+Program Code on Leanbot 
+cannot be changed. 
+Absolute discipline required.
+2nd RANDOM
+Announcement
+Innovator & Master: Colors 
+are assigned to locations 
+(e.g., A1 is Red) just before 
+execution.
+Robot uses Sensory 
+Intelligence to adapt & solve.
+START of
+each ROUND
+2-min
+MISSION 
+EXECUTION
+(stages during physical competition)
+●
+Rounds: physical competition consists of two (2) official rounds.
+●
+Randomization: unique randomized configurations will be generated for each round to test robot’s adaptability.
+●
+Scoring: official score will be recorded at the conclusion of the 2-minute mission execution.
+
+--- PAGE 13 ---
+GAME FLOW &  RANDOMIZATION
+(for EXPLORER &
+CREATOR Categories)
+Eg. POLLUTION’s
+location &
+color (type)
+2
+3
+4
+START of
+each ROUND
+2-min
+MISSION
+EXECUTION
+1st RANDOM
+Announcement
+2nd RANDOM
+Announcement
+PREPARATION
+Coding & Practice
+QUARANTINE
+Robot Isolation
+1
+(for INNOVATOR &
+MASTER Categories)
+Eg. POLLUTION’s
+location only
+
+--- PAGE 14 ---
+2
+3
+START of
+each ROUND
+2-min
+MISSION
+EXECUTION
+PREPARATION
+Coding & Practice
+QUARANTINE
+Robot Isolation
+(for INNOVATOR & MASTER Categories only)
+Eg. Random POLLUTION’s color
+(including the Mystery color for Master)
+4
+2nd RANDOM
+Announcement
+1st RANDOM
+Announcement
+1
+GAME FLOW &  RANDOMIZATION
+
+--- PAGE 15 ---
+RANKING PRIORITY & TIE-BREAKING LOGIC
+Tie-Breaking Criteria

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pythaverse AIROC 2026</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 340px;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    h1 { margin: 0 0 4px; font-size: 15px; }
+    p { margin: 0 0 10px; font-size: 12px; color: #475569; line-height: 1.45; }
+    .status-box {
+      padding: 9px 11px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      background: #e2e8f0;
+    }
+    .status-ok { background: #dcfce7; color: #166534; }
+    .status-warn { background: #fef3c7; color: #92400e; }
+    .status-err { background: #fee2e2; color: #991b1b; }
+    label.field-label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #475569;
+      margin: 8px 0 4px;
+    }
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      margin-bottom: 6px;
+      cursor: pointer;
+    }
+    input[type="text"], input[type="password"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 9px;
+      border: 1px solid #cbd5e1;
+      border-radius: 7px;
+      font-size: 12.5px;
+    }
+    .btn-row { display: flex; gap: 6px; margin-top: 10px; }
+    button {
+      border: none;
+      border-radius: 7px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: #2563eb; color: #fff; flex: 1; }
+    .btn-save { background: #0f172a; color: #fff; }
+    .hint {
+      margin-top: 10px;
+      font-size: 11.5px;
+      color: #64748b;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <h1>🤖 Pythaverse AIROC 2026</h1>
+  <p>Tự động đồng bộ tin nhắn phụ huynh lên Dashboard để bạn duyệt, sau đó tự điền &amp; gửi lại Facebook / WhatsApp / Telegram / Zalo.</p>
+
+  <div id="status-box" class="status-box">Đang kiểm tra server...</div>
+
+  <label class="toggle-row">
+    <input id="auto-sync" type="checkbox" checked />
+    <span>🔄 Tự đọc tin nhắn &amp; đẩy lên Dashboard</span>
+  </label>
+  <label class="toggle-row">
+    <input id="auto-send" type="checkbox" checked />
+    <span>🚀 Tự gửi sang FB/Zalo khi bấm "Duyệt &amp; Gửi"</span>
+  </label>
+
+  <label class="field-label" for="server-url">Địa chỉ Dashboard (localhost hoặc tên miền riêng)</label>
+  <input id="server-url" type="text" value="http://localhost:3000" placeholder="https://chatbox.pythaverse.vn" />
+
+  <label class="field-label" for="bridge-key">Bridge API Key (nếu dùng tên miền công khai)</label>
+  <input id="bridge-key" type="password" placeholder="Để trống khi chạy localhost" />
+
+  <div class="btn-row">
+    <button id="save-btn" class="btn-save">Lưu cấu hình</button>
+    <button id="open-dashboard-btn" class="btn-primary">Mở Dashboard duyệt</button>
+  </div>
+
+  <div id="save-msg" class="hint"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

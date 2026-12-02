@@ -1,0 +1,216 @@
+const DEFAULT_SETTINGS = {
+  serverUrl: 'http://localhost:3000',
+  bridgeApiKey: '',
+  autoSyncEnabled: true,
+  autoSendApproved: true,
+};
+
+const inFlightOutbox = new Map();
+let outboxPollTimer = null;
+
+async function getSettings() {
+  const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
+  return {
+    serverUrl:
+      typeof stored.serverUrl === 'string' && stored.serverUrl.trim()
+        ? stored.serverUrl.trim().replace(/\/+$/, '')
+        : DEFAULT_SETTINGS.serverUrl,
+    bridgeApiKey: typeof stored.bridgeApiKey === 'string' ? stored.bridgeApiKey.trim() : '',
+    autoSyncEnabled: stored.autoSyncEnabled !== false,
+    autoSendApproved: stored.autoSendApproved !== false,
+  };
+}
+
+async function callServer(path, options = {}) {
+  const settings = await getSettings();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+  if (settings.bridgeApiKey) {
+    headers['X-Bridge-Key'] = settings.bridgeApiKey;
+  }
+
+  const res = await fetch(`${settings.serverUrl}${path}`, {
+    ...options,
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Server trả lỗi HTTP ${res.status}`);
+  }
+  return data;
+}
+
+function getPlatformHostPatterns(platform) {
+  switch (platform) {
+    case 'whatsapp':
+      return ['https://web.whatsapp.com/*'];
+    case 'telegram':
+      return ['https://web.telegram.org/*'];
+    case 'zalo':
+      return ['https://chat.zalo.me/*'];
+    default:
+      return [
+        'https://business.facebook.com/*',
+        'https://www.messenger.com/*',
+        'https://www.facebook.com/messages/*',
+      ];
+  }
+}
+
+async function findTargetTab(item) {
+  const patterns = getPlatformHostPatterns(item.platform);
+  const tabs = await chrome.tabs.query({ url: patterns });
+  if (!tabs || tabs.length === 0) return null;
+
+  if (item.threadUrl) {
+    const exactUrlMatch = tabs.find((t) => t.url && t.url === item.threadUrl);
+    if (exactUrlMatch) return exactUrlMatch;
+  }
+  if (item.externalUserId) {
+    const idMatch = tabs.find((t) => t.url && t.url.includes(item.externalUserId));
+    if (idMatch) return idMatch;
+  }
+  return tabs.find((t) => t.active) || tabs[0];
+}
+
+async function pollAndDeliverOutbox() {
+  try {
+    const settings = await getSettings();
+    const res = await callServer('/api/bridge/outbox', { method: 'GET' });
+    const items = Array.isArray(res.items) ? res.items : [];
+    const now = Date.now();
+
+    for (const [id, ts] of inFlightOutbox.entries()) {
+      if (now - ts > 15_000) {
+        inFlightOutbox.delete(id);
+      }
+    }
+
+    for (const item of items) {
+      if (inFlightOutbox.has(item.id)) continue;
+      const tab = await findTargetTab(item);
+      if (!tab?.id) continue;
+
+      inFlightOutbox.set(item.id, now);
+      chrome.tabs.sendMessage(
+        tab.id,
+        {
+          type: 'DELIVER_APPROVED_REPLY',
+          item,
+          autoSendApproved: settings.autoSendApproved,
+        },
+        (ack) => {
+          if (chrome.runtime.lastError) {
+            inFlightOutbox.delete(item.id);
+            return;
+          }
+          if (!ack?.handled) {
+            inFlightOutbox.delete(item.id);
+          }
+        },
+      );
+    }
+  } catch {
+    // Server offline or unreachable; silently retry on next tick
+  }
+}
+
+function ensureOutboxPolling() {
+  if (outboxPollTimer) return;
+  outboxPollTimer = setInterval(() => {
+    void pollAndDeliverOutbox();
+  }, 2500);
+}
+
+ensureOutboxPolling();
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  (async () => {
+    ensureOutboxPolling();
+
+    if (message?.type === 'GET_SETTINGS') {
+      const settings = await getSettings();
+      return { ok: true, settings };
+    }
+    if (message?.type === 'UPDATE_SETTINGS') {
+      const current = await getSettings();
+      const next = {
+        serverUrl:
+          typeof message.payload?.serverUrl === 'string' && message.payload.serverUrl.trim()
+            ? message.payload.serverUrl.trim().replace(/\/+$/, '')
+            : current.serverUrl,
+        bridgeApiKey:
+          typeof message.payload?.bridgeApiKey === 'string'
+            ? message.payload.bridgeApiKey.trim()
+            : current.bridgeApiKey,
+        autoSyncEnabled:
+          typeof message.payload?.autoSyncEnabled === 'boolean'
+            ? message.payload.autoSyncEnabled
+            : current.autoSyncEnabled,
+        autoSendApproved:
+          typeof message.payload?.autoSendApproved === 'boolean'
+            ? message.payload.autoSendApproved
+            : current.autoSendApproved,
+      };
+      await chrome.storage.local.set(next);
+      return { ok: true, settings: next };
+    }
+    if (message?.type === 'CHECK_SERVER') {
+      const data = await callServer('/api/status', { method: 'GET' });
+      return { ok: true, data };
+    }
+    if (message?.type === 'GENERATE_DRAFT') {
+      const data = await callServer('/api/assist/draft', {
+        method: 'POST',
+        body: JSON.stringify(message.payload || {}),
+      });
+      return { ok: true, data };
+    }
+    if (message?.type === 'SAVE_FAQ') {
+      const data = await callServer('/api/faqs', {
+        method: 'POST',
+        body: JSON.stringify(message.payload || {}),
+      });
+      return { ok: true, data };
+    }
+    if (message?.type === 'BRIDGE_HEARTBEAT') {
+      const data = await callServer('/api/bridge/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify(message.payload || {}),
+      });
+      void pollAndDeliverOutbox();
+      return { ok: true, data };
+    }
+    if (message?.type === 'BRIDGE_SYNC_INCOMING') {
+      const data = await callServer('/api/bridge/incoming', {
+        method: 'POST',
+        body: JSON.stringify(message.payload || {}),
+      });
+      return { ok: true, data };
+    }
+    if (message?.type === 'BRIDGE_ACK_OUTBOX') {
+      const { outboxId, status, errorMessage } = message.payload || {};
+      const data = await callServer(`/api/bridge/outbox/${encodeURIComponent(outboxId)}/ack`, {
+        method: 'POST',
+        body: JSON.stringify({ status, errorMessage: errorMessage || null }),
+      });
+      inFlightOutbox.delete(outboxId);
+      return { ok: true, data };
+    }
+    return { ok: false, error: 'Unsupported message type' };
+  })()
+    .then((result) => sendResponse(result))
+    .catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      sendResponse({
+        ok: false,
+        error: msg.includes('Failed to fetch')
+          ? 'Không kết nối được server. Hãy chạy "npm run dev" hoặc kiểm tra Server URL.'
+          : msg,
+      });
+    });
+
+  return true;
+});

@@ -1,0 +1,767 @@
+--- PAGE 1 ---
+ 
+AIROC 2026: SYNAPSE CITY  
+OFFICIAL RULEBOOK & TECHNICAL GUIDELINES 
+(Updated on 17 September, 2026) 
+ 
+TABLE OF CONTENTS 
+1. AIROC OVERVIEW & 2050 CONTEXT​
+2 
+1.1. Educational Philosophy: Redefining Robotics​
+2 
+1.2. Story Theme: Green Mission (Context 2050)​
+3 
+2. GENERAL PRINCIPLES​
+3 
+3. COMPETITION CATEGORIES​
+3 
+4.GENERAL REGULATIONS & CODE OF CONDUCT​
+5 
+4.1. Eligibility​
+5 
+4.2. Code of Conduct (Violations)​
+5 
+4.3. Hardware & Software Integrity​
+5 
+4.4. Field Integrity & Post-Match Cleanliness​
+5 
+5. DIGITAL TWIN ECOSYSTEM & COMPETITION PROCESS​
+6 
+5.1 Pythaverse Digital Infrastructure​
+6 
+5.2 Virtual Leanbot Digital Twin​
+6 
+5.3 Data Analytics Challenge (Innovator & Master only)​
+6 
+5.4 Technical Workflow: Build - Simulate - Deploy​
+6 
+5.5 Competition Flow (Gameplay Process)​
+6 
+5.5.1 Phase 1: Randomization & Testing (Practice)​
+6 
+5.5.2 Phase 2: Quarantine​
+7 
+5.5.3 Phase 3: Secondary Randomization (Pre-Run)​
+7 
+5.5.4 Phase 4: Official Run​
+7 
+5.5.5 Phase 5: Score Validation & Clean-up​
+8 
+6. FIELD TRACK SPECIFICATIONS (CITY GRID) & COMPETITION FIELD MODEL​
+8 
+6.1. Specifications​
+8 
+6.1.1. Field Track (City Grid)​
+8 
+6.1.2. Field track  and coordinate system​
+9 
+6.1.3. Special functional areas​
+10 
+6.1.3.1. City Zone​
+10 
+6.1.3.2.  CRL (Crisis Response Lab) (Control Station / Analysis Lab)​
+11 
+6.1.3.3. Storage Area (S1-S6)​
+11 
+6.1.4. Field model​
+11 
+6.2 Equipment Provision​
+12 
+7. RANDOMIZATION PROCESS​
+13 
+8. GAMEPLAY MECHANISM & MISSION RANDOMIZATION PROTOCOLS​
+13 
+8.1.  Two-Step Randomization Process​
+13 
+8.2. Official Draw​
+13 
+ 
+
+--- PAGE 2 ---
+ 
+9. MISSION DETAILS & TACTICAL OBJECTIVES​
+14 
+9.1. Mission 1: Containment​
+14 
+9.2. Mission 2: Neutralization​
+14 
+9.3. Mission 3: Analysis​
+14 
+10. SCORING & TIEBREAKERS​
+15 
+10.1. Mission Score Matrix​
+15 
+10.2. Normalized Score Calculation​
+15 
+10.2.1. Rationale & Normalization Formula​
+15 
+10.2.2. Example​
+17 
+10.3. Tiebreaker Hierarchy​
+17 
+10.4 Score Validation & Confirmation​
+18 
+11. MATCH DEFINITIONS & STATUS​
+18 
+11.1. Key Definitions​
+18 
+11.2. Distinguishing Reset, Restart, and Tries​
+18 
+11.3. Counting a "Try"​
+19 
+11.4. Mission Result & Recording​
+19 
+12. RULES CHANGE​
+19 
+13. EXPERT STRATEGIC ADVICE​
+20 
+ 
+ 
+1. AIROC OVERVIEW & 2050 CONTEXT 
+1.1. Educational Philosophy: Redefining Robotics 
+In the era of Industry 4.0 and the rapid rise of Artificial Intelligence (AI), traditional robotics 
+competitions—primarily focused on mechanical assembly and linear control programming—are 
+increasingly showing limitations in preparing the next generation of engineers. AIROC 2026 
+(AI–IoT Robotics Challenge) marks a transformative shift toward Physical AI, bringing the 
+theme "Synapse City" to life. 
+This is not merely a technical playground; it is a complete Cyber-Physical education ecosystem, 
+where the boundary between the virtual world (Digital Twin) and the physical world (Physical 
+Reality) is seamlessly integrated. 
+AIROC 2026 is built around the principle "Code to Think", replacing the old mindset of "Code 
+to Run." This shift requires teams not only to build machines that obey commands, but to create 
+intelligent robotic entities that can: 
+●​ Perceive the environment via Sensory Intelligence, 
+●​ Reason using advanced Autonomous Algorithms, and 
+●​ Interact through IoT Coordination. 
+ 
+
+--- PAGE 3 ---
+ 
+Robots must now "see," "think," and "communicate" to solve real-world physical 
+challenges—accurately reflecting modern engineering and industrial requirements. 
+1.2. Story Theme: Green Mission (Context 2050) 
+The rules are built on a fictional yet urgent scenario. In 2050, global megacities face an 
+environmental disaster: toxic smog and PM2.5 levels exceed safe thresholds, preventing humans 
+from directly entering hazardous zones. The only solution is a Cyber-Physical system, where 
+Chief Engineers (students) remotely coordinate a fleet of autonomous robots to restore a blue 
+sky. 
+This mission directly aligns with the United Nations Sustainable Development Goals (SDGs), 
+including: 
+●​ SDG 3: Good Health and Well-being — Reduce pollution to protect public health. 
+●​ SDG 9: Industry, Innovation and Infrastructure — Promote advanced technology 
+solutions. 
+●​ SDG 11: Sustainable Cities and Communities — Build resilient, self-recovering smart 
+cities. 
+●​ SDG 13: Climate Action — Directly respond to environmental change. 
+ 
+2. GENERAL PRINCIPLES 
+The AIROC 2026: Synapse City competition is built upon the spirit of innovation, 
+problem-solving, and collaboration. 
+●​ Mission: To challenge participants in developing intelligent robotic solutions for urban 
+environmental issues. 
+●​ Core Values: Innovation, fair play, and technical excellence. 
+3. COMPETITION CATEGORIES 
+The competition is officially divided into four categories based on skill level and experience. All 
+participants must ensure they are registered in the correct category: 
+●​ Explorer: Entry-level for beginners focused on basic navigation and logic. 
+●​ Creator: Intermediate level for students with foundational robotics experience. 
+●​ Innovator: Advanced level requiring complex algorithms and sensor optimization. 
+●​ Master: Professional level for elite participants incorporating high-level AI and 
+advanced system integration. 
+ 
+
+--- PAGE 4 ---
+ 
+Feature 
+EXPLORER 
+CREATOR 
+INNOVATOR 
+MASTER 
+Age Group 
+6 - 9 
+9 - 12 
+11 - 15 
+15 - 18 
+Code 
+LB EX 
+LB CR 
+LB IN 
+LB MA 
+Robot Kit 
+Leanbot 
+Standard 
+Leanbot 
+Standard 
+Leanbot IoT 
+Leanbot IoT 
+Robot Limit 
+1 Robot Max 
+1 Robot Max 
+2 Robots Max 
+2 Robots Max 
+Programming 
+Blockly/Python 
+Blockly 
+/ 
+C++/Python 
+Blockly / C++ / 
+Python 
+Blockly / C++ / 
+Python 
+Block Count 
+4 Pollution + 2 
+Neutralizer 
+5 Pollution + 
+3 Neutralizer 
+6 Pollution + 3 
+Neutralizer 
+7 Pollution + 3 
+Neutralizer 
+ Difficulty 
+20% 
+35% 
+75% 
+100% 
+Software Note 
+Pre-saved programs are allowed. Robots must operate autonomously once 
+the round starts. 
+ 
+ 
+ 
+ 
+
+--- PAGE 5 ---
+ 
+4.GENERAL REGULATIONS & CODE OF CONDUCT 
+4.1. Eligibility 
+AIROC is open to students aged 6–18 who meet the eligibility criteria defined by the local 
+Organizer or partner for their country/region. 
+4.2. Code of Conduct (Violations) 
+The Judging Committee may disqualify teams for the following misconduct : 
+●​ Unsporting Conduct: Profanity, taunting, or harassing officials and participants. 
+●​ Sabotage: Interfering with other participants or damaging field models/robots. 
+●​ Cheating: Collusion, bribery, or receiving outside assistance during the match. 
+●​ Unauthorized Communication: Communicating with spectators or coaches during the 
+competition. 
+4.3. Hardware & Software Integrity 
+●​ Equipment Responsibility: Teams are solely responsible for their laptops, chargers, and 
+software. 
+●​ No Building Policy: Participants are prohibited from adding or removing components 
+that modify the basic mechanical structure of the Leanbot. 
+●​ Bluetooth Module Exception: The Bluetooth module must be physically removed from 
+the Leanbot during the mandatory Quarantine phase. This is the only authorized hardware 
+modification. 
+●​ Safety: The use of personal extension cords or 3-pin adapters in the competition area is 
+strictly prohibited. 
+4.4. Field Integrity & Post-Match Cleanliness 
+●​ Unauthorized Handling: Participants must not move, modify, or deface any field 
+models. 
+●​ Post-Match Requirement: To maintain a clear track for the next participants, teams 
+must remove all their personal field models (Pollution & Neutralizer blocks) from the 
+field track immediately after finishing a run. The track must be left completely empty. 
+●​ Safekeeping: Teams are responsible for the safekeeping of their own blocks at their 
+designated tables. 
+ 
+ 
+ 
+
+--- PAGE 6 ---
+ 
+5. 
+DIGITAL TWIN ECOSYSTEM & COMPETITION 
+PROCESS 
+5.1 Pythaverse Digital Infrastructure 
+The competition utilizes the Pythaverse digital infrastructure, a sophisticated ecosystem that 
+bridges the gap between virtual learning and physical robotics. This ensures that every line of 
+code developed is perfectly compatible across both virtual and physical Leanbot platforms. 
+5.2 Virtual Leanbot Digital Twin 
+Participants are provided with a Digital Twin—a high-fidelity 3D simulation that mirrors the 
+Leanbot and the Synapse City field. 
+●​ Virtual Prototyping: Allows teams to test algorithms and path planning without the need 
+for immediate physical hardware access. 
+5.3 Data Analytics Challenge (Innovator & Master only) 
+Beyond programming the virtual robot, older contestants (Innovator/Master) must also complete the 
+Leanbot Data Analytics Challenge. 
+●​ Task: Write Python code in PNote to process a large JSON dataset containing RGB color sensor 
+readings collected from the robot. 
+●​ Algorithm objective: Build logic to classify data points, filter noise, and accurately identify 
+“Mystery block” samples. 
+●​ Purpose: This challenge simulates the work of data engineers, processing raw IoT data to make 
+accurate decisions for the system. 
+5.4 Technical Workflow: Build - Simulate - Deploy 
+To succeed in AIROC 2026, teams may follow the standardized technical workflow: 
+1.​ Build (Blockly/C++): Develop logic using the specialized AIROC libraries. 
+2.​ Simulate (Digital Twin): Test the logic on the Virtual Field Track to identify potential 
+errors and optimize movement. 
+3.​ Deploy (Physical Robot): Transfer and fine-tune the optimized code to the physical 
+Leanbot for the official run. 
+5.5 Competition Flow (Gameplay Process) 
+5.5.1 Phase 1: Randomization & Testing (Practice) 
+ 
+
+--- PAGE 7 ---
+ 
+●​ Announcement (Random 1): Before coding time, organizers publish pollution-source 
+locations on the grid. 
+●​ Coding (Simulation & Practice): Teams program the physical robot. Using the Virtual 
+Leanbot Digital Twin is highly recommended for planning the best strategy. 
+●​ Deadline: All programming activities must cease immediately when the time expires (as 
+per the Official Agenda). 
+5.5.2 Phase 2: Quarantine 
+●​ All robots are placed in quarantine. Source code is frozen—no further edits or uploads 
+are allowed. 
+●​ Bluetooth Check: The Bluetooth module must be physically removed from the 
+Leanbot at this stage. Only robots successfully placed in Quarantine are eligible for the 
+official runs. 
+5.5.3 Phase 3: Secondary Randomization (Pre-Run) 
+●​ Random 2 (Color Reveal): Secondary variables (e.g., specific colors for 
+Innovator/Master) are revealed to all teams at once. 
+●​ Teams must rely on their pre-programmed sensor logic and autonomous algorithms to 
+detect and adapt to these variables during their official run. No further code adjustments 
+are permitted. 
+5.5.4 Phase 4: Official Run 
+●​ Pre-Run Check: Before the official run begins, the Referee will check that the Leanbot 
+is placed completely inside the CRL. 
+●​ Start Signal: The run begins upon the Referee’s signal. Participants must not touch the 
+Leanbot or any Field Model during the 2-minute competition period. 
+●​ During the Run / Reset: During the 2-minute competition period, participants must not 
+touch the Leanbot or any Field Model, even if the Leanbot passes through or temporarily 
+returns to the CRL. Participants are also not allowed to change, move, or reposition any 
+Neutralizer Unit in the Storage Area after the run has started. If the Leanbot is touched 
+while operating, it is treated as a Reset: all Field Models must be returned to their initial 
+positions, the Leanbot must return to the CRL, each Reset adds +1 Try, and the timer 
+continues running. 
+●​ Completion: Once the mission is finished, the participant must clearly call “STOP.” 
+After “STOP” is called, the participant must switch off the Leanbot following the 
+Referee’s instruction. The Leanbot must not continue performing any mission actions 
+after “STOP.” The Referee will record the score based on the final resting positions of the 
+Leanbot and Field Models. 
+ 
+
+--- PAGE 8 ---
+ 
+5.5.5 Phase 5: Score Validation & Clean-up 
+●​ Validation: The Referee records the score based on the final position of the field models. 
+The Team Leader must review and sign the physical scoresheet to finalize and confirm 
+the result. 
+●​ Clean-up: To ensure the track is ready for the next participant, teams must immediately 
+remove all their personal field models (Pollution & Neutralizer blocks) from the field 
+track. The field track must be left completely empty. 
+ 
+6. FIELD TRACK SPECIFICATIONS (CITY GRID) & 
+COMPETITION FIELD MODEL 
+6.1. Specifications  
+6.1.1. Field Track (City Grid) 
+The City Grid field simulates a grid-planned urban zone with a standard size of 4feet × 4feet 
+(approximately 1.22m × 1.22m). The surface is a tactical map divided into functional areas, 
+requiring accurate localization. 
+ 
+ 
+
+--- PAGE 9 ---
+ 
+Despite efforts to standardize fields, teams must prepare for unavoidable real-world technical 
+variability, including: 
+●​ millimeter-level dimensional tolerances of models, 
+●​ lighting differences at the venue (affecting color sensors/cameras), 
+●​ minor bumps or surface texture of the mat, 
+●​ presence/absence of fixed materials (e.g., tape, clips) along the field edge. 
+6.1.2. Field track  and coordinate system 
+The main mission area is divided into 8 City Zones, labeled A–H. Robots may travel freely on 
+the roads and through the City Zones. 
+●​ Each City Zones (e.g., Block A) has 4 potential pollution sites for pollution sources, 
+labeled as number 1,2,3,4. 
+●​ A specific location is therefore identified by a combined coordinate, such as A.3 or G.4. 
+This coordinate system is the foundation for reliable robot localization and navigation 
+algorithms. 
+6.1.3. Special functional areas 
+6.1.3.1. City Zone 
+ 
+Zone 
+Area Name 
+Area Description  
+A 
+Business Center 
+This area acts as the city's financial command center, managing 
+strategic decisions and capital flow to sustain urban growth. 
+B 
+Innovator Campus 
+This is the city's "idea factory," where breakthrough 
+technologies and research ensure the city evolves to meet future 
+challenges. 
+C 
+Green Energy 
+Representing the city's "lungs," this zone provides clean, 
+renewable energy from wind and sun to power the city without 
+environmental impact. 
+ 
+
+--- PAGE 10 ---
+ 
+D 
+Waterfront District 
+This zone symbolizes the harmony between nature and 
+infrastructure, regulating the flow of people and resources 
+through modern maritime logistics. 
+E 
+Mobility Hub 
+Much like biological synapses, this transit network ensures the 
+rapid and precise movement of resources and information across 
+the entire city. 
+F 
+Industrial 
+Automation 
+This is the city's manufacturing core, where AI and robotics 
+work with tireless precision to produce essential goods with 
+maximum efficiency. 
+G 
+Eco District 
+A model for sustainable living that demonstrates a perfect 
+equilibrium between high-tech urban housing and dense green 
+spaces. 
+H 
+Digital Downtown 
+The heart of data and connectivity, where neon-lit infrastructure 
+signifies the city's ultra-high-speed telecommunications and 
+digital integration. 
+CRL 
+Crisis Response Lab 
+This critical facility functions as the city's defense mechanism, 
+receiving pollution samples for analysis to provide immediate 
+solutions to environmental crises. 
+ 
+6.1.3.2.  CRL (Crisis Response Lab) (Control Station / Analysis Lab) 
+Located at a corner of the 3×3 grid, the CRL (often marked with a green checkerboard) has two 
+roles: 
+●​ the Start Zone for all robots, 
+●​ the destination for the Analytic Lab mission. 
+ 
+
+--- PAGE 11 ---
+ 
+For scoring purposes, the CRL area does NOT include the black boundary line surrounding it. 
+A block is only considered scored if it is clearly within the inner colored zone. 
+6.1.3.3. Storage Area (S1-S6) 
+This area includes 6 Storage Sites distributed evenly along the four edges of the field (3 per 
+side). At the start, Neutralizer blocks are placed here. Teams may decide the initial placement 
+of Neutralizer Units within Storage Sites S1–S6 before the run begins. Once the 2-minute 
+competition period starts, participants are not allowed to change, move, or reposition any 
+Neutralizer Unit in the Storage Area. 
+6.1.4. Field model 
+All field models used in the competition must adhere to these standard dimensions: 
+●​ Dimensions: 1.5cm (Length) x 2.5cm (Width) x 7.5cm (Height). 
+●​ Material: Solid blocks (wood). 
+●​ POLLUTION (colored rectangle blocks) will be randomly placed in the 4 
+locations of city zones. 
+ 
+●​
+NEUTRALIZER (colored rectangle blocks with white stripe) 
+ 
+●​ Scale comparison: Robot with  Field Model. 
+ 
+ 
+ 
+ 
+ 
+
+--- PAGE 12 ---
+ 
+ 
+Participants are not allowed to: 
+●​ Bring duplicate competition field models to the field track. 
+●​ Remove the competition field models. 
+●​ Modify the competition field models, not limited to loosen elements, strategic objects, 
+remove or add adhesives (blutack) and other competition field models unless stated 
+otherwise. 
+6.2 Equipment Provision 
+●​ Team Responsibility: Teams are responsible for bringing their own Pollution Blocks 
+and Neutralizer Blocks for practice and official matches. Referees may inspect these 
+blocks to ensure they meet size and weight standards. 
+●​ Organizer Provision: The Organizer will provide the Official Field Track and the 
+specific Mystery-color Blocks (exclusive to the Master category). 
+ 
+7. RANDOMIZATION PROCESS 
+●​ System: The PTV Randomiser system will be utilized to determine and display the 
+random locations and colors of pollution blocks before each run. 
+●​ Constraint: To ensure a balanced challenge, there will be only 1 Pollution block per 
+City Zone. 
+ 
+8. GAMEPLAY MECHANISM & MISSION RANDOMIZATION 
+PROTOCOLS 
+●​ Participants will compete for TWO ROUNDS.  
+●​ Every team is given  02 MINUTES to complete the missions. When the time ends, the 
+robot must be stopped. 
+●​ Before the round, the Referee will check to see if the robot is in its proper starting 
+position, then signals readiness to the Referee. Participants can get ready to run the 
+robot’s program. 
+●​ A countdown buzzer will signal the start of the round. Participants may start or run the 
+robot’s program. 
+●​ During the 2-minute competition period, participants must follow the Official Run rules 
+stated in Section 5.5.4, including rules on touching the Leanbot, Field Models, Reset, 
+Neutralizer placement, and STOP procedure. 
+8.1.  Two-Step Randomization Process 
+ 
+
+--- PAGE 13 ---
+ 
+To ensure technical integrity and challenge, the randomization follows a dual-stage disclosure: 
+●​ Step 1 (Pre-Programming): Announce pollution locations (e.g., H2, C3). 
+○​ Explorer & Creator: Colors are known. 
+○​ Innovator & Master: Colors are hidden (Unknown). 
+●​ Step 2 (Pre-Run): For Innovator & Master categories, secondary variables (such as 
+Block Colors) are revealed to all teams simultaneously after the Quarantine phase ends. 
+This ensures fairness, as all teams receive the same information at once, regardless of 
+their specific run order 
+8.2. Official Draw 
+●​ The randomization will be conducted by the Head Referee using a transparent method 
+(digital randomizer or physical draw) to ensure absolute fairness. 
+●​ Once the randomization result for a round is announced, it will apply to all teams within 
+that specific heat/round. 
+ 
+9. MISSION DETAILS & TACTICAL OBJECTIVES 
+For all mission scoring, a Field Model is considered successfully placed when any part of the Field 
+Model touches the surface of the required scoring area. The score is still awarded even if the Leanbot 
+is still in contact with the Field Model at the end of the run.  
+9.1. Mission 1: Containment 
+●​ Goal: Contain each reported pollution (source) to its corresponding Containment Area. 
+●​ Action:  
+○​ Robot TRAVEL to polluted City zone. 
+○​ MOVE Pollution block into dedicated Containment area. 
+●​ Technical requirement: A Pollution Block is successfully contained when any part of the 
+Pollution Block touches the surface of the corresponding Containment Area. The score is still 
+awarded even if the Leanbot is still touching the Pollution Block at the end of the run. 
+●​ Difficulty: Positions are randomized (except for one fixed location), requiring flexible 
+pathfinding to avoid obstacles. 
+9.2. Mission 2: Neutralization 
+●​ Goal: Neutralize polluted City zones with dedicated neutralizer units. 
+●​ Action:  
+○​ COLLECT Neutralizer unit from Storage area. 
+○​ DELIVER Neutralizer unit to corresponding polluted City zone. 
+●​ Technical requirement: A Neutralizer Unit is successfully deployed only when all of the 
+following conditions are met: 
+ 
+
+--- PAGE 14 ---
+ 
+○​ The corresponding Pollution Block has been successfully contained in the Containment 
+Area. 
+○​ Any part of the Neutralizer Unit touches the surface of the same Containment Area. 
+○​ The color of the Neutralizer Unit matches the color of the Pollution Block within that 
+Containment Area. 
+The score is still awarded even if the Leanbot is still touching the Neutralizer Unit at the end of 
+the run.  
+9.3. Mission 3: Analysis 
+●​ Goal: Retrieve Pollution samples for further investigation & analysis. 
+●​ Action: 
+○​ TRAVEL to the polluted City zone. 
+○​ TRANSPORT the Pollution block BACK to the CRL for analysis. 
+●​ Technical requirement:  
+○​ A Pollution Block is successfully retrieved for analysis when any part of the Pollution 
+Block touches the surface of the valid CRL Area. The score is still awarded even if the 
+Leanbot is still touching the Pollution Block at the end of the run. 
+○​ (for Master category only) An additional Mystery-COLORED POLLUTION block will 
+be added to the challenge. 
+Note: The robot should start and finish at the CRL (Crisis Response Lab) to earn a bonus 40 points for 
+each robot. 
+10. SCORING & TIEBREAKERS 
+The scoring system is designed to guide robot behavior through strategic priorities: 
+Safety (Containment) → Treatment (Neutralization) → Research (Analysis). 
+ 
+10.1. Mission Score Matrix 
+ 
+
+--- PAGE 15 ---
+ 
+10.2. Normalized Score Calculation 
+10.2.1. Rationale & Normalization Formula  
+Because different competition rounds or arenas may feature randomized field layouts with varying 
+difficulty levels (e.g., complex obstacle arrangements or longer path configurations), a Raw Score alone 
+cannot fairly compare teams across different rounds. 
+To ensure absolute fairness, AIROC 2026 utilizes a Normalized Score System. Every team's Raw Score 
+is scaled relative to the performance of the top teams in that specific round layout with formula: 
+Normalized Score = (
+ x 1000 
+𝑅𝑎𝑤 𝑆𝑐𝑜𝑟𝑒/𝐵𝑎𝑠𝑒 𝑇𝑜𝑝 𝑆𝑐𝑜𝑟𝑒)
+Where: 
+●​ Raw Score: the total Raw Score achieved by the team in that specific round.  
+●​ Base Top Score: is the average score of the top 5 teams for that specific random configuration in 
+that round. 
+                       Base Top Score = (
+Raw Score of Top i Team in the Round)/5 
+𝑖=1
+5
+∑
+ 
+ 
+
+--- PAGE 16 ---
+ 
+10.2.2. Example 
+To illustrate how the Normalized Score functions across rounds of differing difficulty, consider a 
+simulated category with 7 Teams (Team 1 to Team 7) competing across two rounds: 
+●​ Round 1 (Hard Track): Top 5 raw score is 535, 530, 390, 140, 125     
+Base Top Score (Round 1)  = (535+530+390+140+125)/5 = 344.0 
+●​ Round 2 (Easier Track): Top 5 raw score is 590, 750, 755, 290, 235  
+Base Top Score (Round 2)  = (590+750+755+290+235)/5 = 524.0 
+Master 2-Round Results Table (7 Teams) 
+ Normalized Score = (
+ x 1000 
+𝑅𝑎𝑤 𝑆𝑐𝑜𝑟𝑒/𝐵𝑎𝑠𝑒 𝑇𝑜𝑝 𝑆𝑐𝑜𝑟𝑒)
+Team 
+Round 1 
+Raw Score 
+Round 1 
+Normalized Score 
+Round 2 
+Raw Score 
+Round 2 
+Normalized Score 
+Best  
+Normalized Score 
+Team 1 
+535 
+1555.2 
+590 
+1126.0 
+1555.2 (Round 1) 
+Team 2 
+530 
+1540.7 
+750 
+1431.3 
+1540.7 (Round 1) 
+Team 3 
+85 
+247.1 
+755 
+1440.8 
+1440.8 (Round 2) 
+Team 4 
+390 
+1133.7 
+290 
+553.4 
+1133.7 (Round 1) 
+Team 5 
+45 
+130.8 
+235 
+448.5 
+448.5 (Round 2) 
+Team 6 
+140 
+407.0 
+100 
+190.8 
+407.0 (Round 1) 
+Team 7 
+125 
+363.4 
+145 
+276.7 
+363.4 (Round 1) 
+Key Takeaways: 
+1.​ Why Team 1 Wins Rank 1 over Team 2: Even though Team 2 achieved a higher raw score (750 
+pts in Round 2 vs Team 1's 535 pts in Round 1), Team 1 achieved a higher Normalized Score 
+(1555.2 vs 1431.3). This rewards Team 1 for an exceptional performance on a significantly harder 
+field layout. 
+2.​ Best Round Selection: A team’s final standing is determined solely by their highest Normalized 
+Score among all official rounds played. 
+10.3. Tiebreaker Hierarchy 
+In case of a tie, the following criteria apply in order: 
+1.​ Highest Normalized Score of the best round. 
+2.​ Consistency: Smallest difference in Normalized Scores between the two rounds. 
+3.​ Efficiency: Lowest number of total Tries (attempts). 
+4.​ Speed: Fastest completion time. 
+ 
+
+--- PAGE 17 ---
+ 
+10.4 Score Validation & Confirmation 
+●​ Referee Record: After each run, the referee records the final score and time. 
+●​ Team Leader Signature: The Team Leader must review and sign the physical score sheet to 
+confirm the result. 
+●​ Finality: Once the sheet is signed, the result is final. No protests or changes will be accepted after 
+the Team Leader leaves the scoring area. 
+ 
+11. MATCH DEFINITIONS & STATUS 
+11.1. Key Definitions 
+●​ FOUL: Recorded if a participant touches any game elements or the field while the robot is 
+running without intending to Reset, or violates the code of conduct. The run may be terminated 
+immediately at the Referee's discretion. 
+●​ FALSE START: Occurs if the robot moves before the official start signal. The participant must 
+perform a Restart immediately. The competition timer does not stop. 
+●​ STOP:  
+○​ Called by the participant once the mission is finished and the team wants to end its 
+official run.  
+○​ Called by the Referee when the 2-minute round limit expires. 
+11.2. Distinguishing Reset, Restart, and Tries 
+To ensure scoring transparency, participants must distinguish between these three concepts: 
+1.​ RESET (Status): 
+○​ A Reset occurs when a participant touches the Leanbot while it is operating, or when the 
+team requests to start over due to a technical issue, programming error, or the Leanbot 
+getting stuck. 
+○​ Consequence: All Field Models for that run must be returned to their initial positions. 
+The Leanbot must be returned to the CRL before restarting. Each Reset adds +1 Try, and 
+the competition timer does not stop.  
+2.​ RESTART (Physical Action): 
+○​ The physical action of returning the robot to the Starting Area (CRL - Crisis Response 
+Lab) to begin again following a Reset or a False Start. 
+3.​ TRY (Scoring Unit): 
+○​ The unit used to measure performance efficiency. A "Try" is recorded every time the 
+robot leaves the CRL to begin a mission. 
+ 
+ 
+
+--- PAGE 18 ---
+ 
+11.3. Counting a "Try" 
+The system accumulates the number of Tries based on the following scenarios: 
+1.​ Initial Run: Counted as Try #1 as soon as the robot receives the start command and leaves the 
+CRL for the first time. 
+2.​ Restart due to False Start: If the robot starts before the signal, the participant returns the robot 
+to the line. The next departure is recorded as a new Try. 
+3.​ Restart due to Reset: If a Reset occurs, all Field Models must be returned to their initial 
+positions, and the Leanbot must return to the CRL. The next departure from the CRL is recorded 
+as a new Try. 
+Important Note: The 2-minute round timer continues to run throughout the Reset process 
+and the preparation for subsequent Tries. 
+11.4. Mission Result & Recording 
+Mission results will be recorded for each round immediately after the round when all objects on the field 
+track come to rest.    
+●​ When the round ends, PLEASE DO NOT TOUCH ANYTHING! The referee needs time to 
+record the conditions of the field track and come to an agreement with the participants about what 
+missions were successful or not and why.    
+●​ The team leader must review and acknowledge at the end of the round. After acknowledging, the 
+result is final, and no protests can be lodged.    
+●​ Refer to each competition category for more detailed scoring criteria and tiebreaker criteria to 
+determine ranking during a draw. 
+12. RULES CHANGE 
+The rules and regulations are not limited to the above and may be subject to further updates or changes by 
+the Organizer. This includes changes due to software updates or releases, event organizer decisions, and 
+all other changes deemed necessary to run a successful competition.    
+ 
+Teams are responsible for checking the rules on a regular basis and prior to the event to ensure that they 
+are in complete compliance. Teams must understand that the rules listed are guidelines to ensure fair and 
+competitive play and are subject to interpretation by the Organizer based on the spirit of the game. 
+ 
+ 
+ 
+
+--- PAGE 19 ---
+ 
+13. EXPERT STRATEGIC ADVICE 
+1.​ Dynamic Calibration: Use the practice phase to calibrate sensors for ambient lighting; avoid 
+hard-coding color thresholds. 
+2.​ Virtual Leanbot Digital Twin: Use the Digital Twin to speed up trial runs and optimize path 
+planning. 
+3.​ Path Optimization: Since robots can travel freely through City Zones, calculate direct diagonal 
+or shortcut paths across zones (when clear of obstacles) to minimize total execution time, rather 
+than strictly following grid lines.  
+4.​ IoT Coordination: For Innovator/Master, use one robot as a "Scout" to identify colors and the 
+second as a "Carrier" to fetch devices simultaneously. 
+5.​ Unknown Logic: Program the Master robot to classify any non-standard color as "Mystery" and 
+prioritize it for the CRL to maximize points (150 pts). 
+ 
+ 
+ 

@@ -1,0 +1,272 @@
+--- PAGE 1 ---
+ 
+AIROC 2026 Synapse City FAQ 
+(FOR REGULAR CATEGORY) 
+ 
+1. PURPOSE 
+This document provides official clarifications regarding technical specifications, operational rules, and 
+scoring methodologies for the Regular Category (including the Explorer, Creator, Innovator, and Master 
+competition categories) at the AIROC 2026 – Synapse City international competition. This text is 
+designed to ensure consistency in refereeing, assist teams in optimizing their control algorithms, and 
+prepare contestants technically before they enter the game field. 
+ 
+2. SCOPE 
+●​ Participating Contestants: To align strategic programming, control algorithm optimization, and 
+robot operations on the game field. 
+●​ Coaches and Advisors: To monitor compliance with hardware and age regulations, and guide 
+students on technical preparation. 
+●​ Referees and Judges: To establish a standard reference for performing technical inspections, 
+score verification, and match refereeing. 
+●​ Regional Organizing Committees (ROCs): To unify the organization and refereeing protocols for 
+national qualifying rounds. 
+ 
+3. FREQUENTLY ASKED QUESTIONS (FAQ) TABLES 
+NO. 
+QUESTION 
+ANSWER 
+3.1 Equipment & Field Materials 
+1 
+Are participating teams required to prepare their 
+own physical models on the field track, specifically 
+Pollution Blocks and Neutralizer Blocks, or will the 
+organizing committee provide them at the venue? 
+Teams are fully responsible for preparing, 
+manufacturing, and bringing their own 
+Pollution Blocks and Neutralizer Blocks for both 
+practice and official scoring runs.  
+These blocks must meet the exact standard 
+specifications: made of solid wood, dimensions 
+of 1.5 cm (Thickness) x 2.5 cm (Width) x 7.5 cm 
+(Length). Referees reserve the right to check the 
+dimensions and weight of these blocks at any 
+time.  
+The organizing committee will only provide the 
+official field track and the Mystery Blocks 
+(exclusively for the Master category). 
+
+--- PAGE 2 ---
+ 
+2 
+What are the rules regarding the initial placement 
+of Pollution Blocks and Neutralizer Blocks on the 
+field track before a match starts? 
+ 
+POLLUTION BLOCKS 
+Pollution Blocks are placed at specific coordinate 
+locations adjacent to City Zones based on the 
+official PTV Randomiser result before each run. 
+Each City Zone may contain a maximum of one 
+Pollution Block. 
+NEUTRALIZER BLOCKS 
+Teams may freely decide the initial placement of 
+Neutralizer Blocks within the Storage Area grids 
+S1–S6 before the official run begins.  
+3 
+During the 2-minute competition period, are 
+participants allowed to change or move the position 
+of the Neutralizer Block in the Storage Area? 
+NO. Neutralizer Block positions in the Storage 
+Area must be finalized before the official run 
+starts. Once the 2-minute competition period 
+begins, participants are not allowed to change, 
+move, or reposition any Neutralizer Block in the 
+Storage Area. 
+4 
+Are teams allowed to remove the Bluetooth module 
+from the Leanbot robot or not bring this device to 
+the competition area? 
+YES. The Bluetooth module must be detached 
+during Quarantine. No penalty applies if teams 
+remove or omit it beforehand. This is the only 
+allowed hardware modification for the standard 
+Leanbot. 
+5 
+Are teams permitted to use backup electronic 
+components outside of the registered equipment 
+list? 
+NO. Only robots and components that have 
+successfully passed the mandatory Quarantine 
+process are permitted in the competition area. 
+External backup components, such as an 
+Arduino Nano, are not allowed if they were not 
+part of the quarantined unit. 
+3.2. Technical Framework & Physical AI 
+6 
+How is the concept of "Physical AI" specifically 
+demonstrated and emphasized in the Synapse City 
+curriculum and the AIROC competition? 
+The concept of Physical AI is demonstrated 
+through the robot's ability to interact 
+intelligently with the physical environment, 
+going far beyond conventional programmable 
+robots. It relies on two core pillars: 
+ 
+• Sensory Intelligence: The robot autonomously 
+transforms raw sensor data into meaningful 
+perception, enabling it to accurately identify and 
+distinguish physical objects (such as yellow and 
+purple blocks) even when randomly arranged on 
+the track. 
+ 
+• Sim2Real Execution: Bridging digital simulation 
+with real-world physical constraints, allowing 
+AI-driven decision tree logic to be deployed onto 
+the Leanbot for autonomous on-field execution. 
+
+--- PAGE 3 ---
+ 
+7 
+How does the robot identify the color of the 
+Mystery Blocks on the field track? 
+Robots identify Mystery Block colors through 
+physical sensing and data processing. 
+1.​ Physical sensing: The Leanbot uses its 
+integrated color sensor to scan the 
+surface of each Mystery Block on the 
+field track. 
+2.​ Data processing: Sensor readings are 
+processed into meaningful color 
+information, allowing the robot to 
+distinguish different block colors under 
+real competition conditions. 
+3.​ Decision logic: Based on the detected 
+color, the team’s program determines 
+the correct mission action, such as 
+whether the block should be 
+transported to the CRL for Analysis. 
+3.3. Operational Rules & Mission Execution 
+8 
+What are the technical conditions and robot status 
+required for a successful Analysis Mission?  
+Two conditions apply: 
+1.​ A Pollution Block is successfully 
+retrieved for the Analysis Mission when 
+any part of the Pollution Block touches 
+the surface of, or overlaps, the valid CRL 
+Area. The valid CRL Area refers only to 
+the internal colored area. The outer 
+black boundary line is not counted. 
+2.​ The score is still awarded even if the 
+Leanbot is still touching the Pollution 
+Block at the end of the run, when time 
+expires, or when the participant calls 
+“STOP.” 
+9 
+What defines a valid destination for Containment 
+and Neutralization missions, and does misplacing a 
+block score any points? 
+To score in Containment, the Pollution Block 
+must touch the surface of, or overlap, the 
+corresponding Containment Area designated by 
+the PTV Randomiser. 
+ 
+To score in Neutralization, the Pollution Block 
+must first be successfully contained. The 
+Neutralizer Block must touch the same 
+Containment Area, and its color must match the 
+Pollution Block. 
+ 
+Delivery to the wrong City Zone or wrong 
+Containment Area scores 0 points. 
+
+--- PAGE 4 ---
+ 
+10 
+For the Innovator and Master categories, are both 
+Leanbots allowed to operate simultaneously on the 
+field track, or must they move sequentially? 
+Sequential movement is not mandatory; 
+simultaneous operation is fully permitted and 
+highly encouraged. The framework supports 
+coordinated IoT strategies, such as programming 
+one Leanbot as a "Scout" and the other as a 
+"Carrier". 
+11 
+In the Innovator and Master categories, is a team 
+allowed to program one robot to remain completely 
+stationary in the CRL and use only a single robot to 
+execute all missions on the field track? 
+YES. Leaving the CRL is not mandatory for both 
+robots. Teams can run a single robot for code 
+stability, though it sacrifices the speed and 
+efficiency of a dual strategy. 
+12 
+What is the mandatory procedure when a robot 
+encounters a technical issue or gets stuck on the 
+field track? How does this rule apply to dual robots? 
+Declare a manual Reset and return the robot to 
+the CRL for a Restart while the 2-minute timer 
+runs continuously. For dual robots, if either fails, 
+both must immediately return to the CRL. All 
+blocks are reset, and the Try count increments 
+by one (+1). 
+3.4. Scoring Rules & Performance 
+13 
+When is the match score officially calculated, and 
+what must participants do when calling “STOP”? 
+Scores are recorded when the 2-minute 
+competition period expires or when the 
+participant clearly calls “STOP.” 
+ 
+Once the mission is finished, the participant 
+must call “STOP” and switch off the Leanbot 
+following the Referee’s instruction. The Leanbot 
+must not continue performing any mission 
+actions after “STOP.” 
+ 
+The Referee records the score based on the final 
+resting positions of the Leanbot and Field 
+Models. Any action after “STOP” or after time 
+expires will not be counted. 
+14 
+How are scores calculated for Containment and 
+Neutralization missions? Are they cumulative? 
+They are non-cumulative. Neutralization scoring 
+is only awarded if the Containment Mission is 
+completed first. 
+ 
+If Neutralization is successful, the team receives 
+160 points for the valid pair. This replaces, and 
+does not add to, the 45-point Containment score 
+for that Pollution Block. 
+15 
+If both a Pollution Block and a Neutralizer Block are 
+transported to the CRL, how will they be scored? 
+Only the Pollution Block scores for the Analysis 
+Mission (if CRL conditions are met).  
+ 
+The Neutralizer Block scores 0 points because 
+Neutralization is only valid within designated 
+City Zones. Scoring depends strictly on the 
+blocks' final positions at the end of the run. 
+
+--- PAGE 5 ---
+ 
+16 
+Does the Mystery Block used in the Master category 
+require a corresponding Neutralizer Block to score 
+points? 
+NO. The Mystery Block has no corresponding 
+Neutralizer Block. It scores a flat 150 points 
+solely by being successfully returned to the CRL 
+for verification. 
+17 
+Does the robot receive bonus points for returning 
+to the CRL at the end of a run? 
+YES. Robots that return and robot’s wheels 
+completely inside the CRL score a bonus of 40 
+points per robot (max 80 points for dual-robot 
+teams) 
+3.5. Technical Inspection & Quarantine Procedures  
+18 
+If the Leanbot robot suffers a critical hardware 
+failure or runs out of battery during a match, is the 
+team allowed to use a backup robot as a 
+replacement? 
+NO. Once official competition matches begin, 
+robot substitution is strictly prohibited. However, 
+teams are allowed to change or replace their 
+robot during testing sessions prior to the official 
+start of the competition. 
+ 
+ 

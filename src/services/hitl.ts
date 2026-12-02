@@ -1,0 +1,457 @@
+import { config } from '../config.js';
+import { repository } from '../db/repository.js';
+import { getChannelAdapter } from '../channels/registry.js';
+import { generateAiDraft } from '../ai/gemini.js';
+import { broadcastEvent } from './realtime.js';
+import { releaseConversation } from './presence.js';
+import type {
+  ApprovedFaqRecord,
+  BridgeOutboxItem,
+  BridgeOutboxStatus,
+  ConversationRecord,
+  DraftRecord,
+  MessageRecord,
+  NormalizedIncomingMessage,
+} from '../types.js';
+
+export class HttpError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
+
+const debounceTimers = new Map<number, NodeJS.Timeout>();
+
+export function clearAllDebounceTimers(): void {
+  for (const timer of debounceTimers.values()) {
+    clearTimeout(timer);
+  }
+  debounceTimers.clear();
+}
+
+export async function handleIncomingMessage(
+  msg: NormalizedIncomingMessage,
+  options?: { immediate?: boolean },
+): Promise<{
+  deduplicated: boolean;
+  conversation: ConversationRecord;
+  message?: MessageRecord;
+  draft?: DraftRecord;
+}> {
+  const existingMsg = repository.findMessageByExternalId(msg.externalMessageId);
+  if (existingMsg) {
+    const conv = repository.getConversationById(existingMsg.conversationId)!;
+    return { deduplicated: true, conversation: conv, message: existingMsg };
+  }
+
+  const timestampIso = new Date(msg.timestampMs || Date.now()).toISOString();
+
+  if (msg.isEcho) {
+    const conversation = repository.upsertConversation({
+      channel: msg.channel,
+      externalUserId: msg.externalUserId,
+      displayName: msg.displayName,
+      simulatedChannel: msg.simulatedChannel ?? null,
+      threadUrl: msg.threadUrl ?? null,
+      preview: msg.text.slice(0, 140),
+      incrementUnread: false,
+    });
+
+    const pendingTimer = debounceTimers.get(conversation.id);
+    if (pendingTimer) {
+      clearTimeout(pendingTimer);
+      debounceTimers.delete(conversation.id);
+    }
+
+    const cancelled = repository.markPendingDraftsStatus(
+      conversation.id,
+      'cancelled_by_native_reply',
+      'Tự động hủy do nhân sự đã trả lời trực tiếp trên ứng dụng gốc.',
+    );
+
+    const savedMsg = repository.insertMessage({
+      conversationId: conversation.id,
+      direction: 'outbound',
+      senderType: 'human_native',
+      text: msg.text,
+      externalMessageId: msg.externalMessageId,
+      metadata: { echoMetadata: msg.echoMetadata ?? null },
+      createdAt: timestampIso,
+    });
+
+    const refreshedConv = repository.getConversationById(conversation.id)!;
+    broadcastEvent('message_created', { conversationId: conversation.id, message: savedMsg });
+    for (const d of cancelled) {
+      broadcastEvent('draft_updated', { conversationId: conversation.id, draft: d });
+    }
+    broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+    return { deduplicated: false, conversation: refreshedConv, message: savedMsg };
+  }
+
+  const conversation = repository.upsertConversation({
+    channel: msg.channel,
+    externalUserId: msg.externalUserId,
+    displayName: msg.displayName,
+    simulatedChannel: msg.simulatedChannel ?? null,
+    threadUrl: msg.threadUrl ?? null,
+    inboundAt: timestampIso,
+    preview: msg.text.slice(0, 140),
+    incrementUnread: true,
+  });
+
+  const savedMsg = repository.insertMessage({
+    conversationId: conversation.id,
+    direction: 'inbound',
+    senderType: 'parent',
+    text: msg.text,
+    externalMessageId: msg.externalMessageId,
+    metadata: msg.simulatedChannel ? { simulatedChannel: msg.simulatedChannel } : null,
+    createdAt: timestampIso,
+  });
+
+  const outdated = repository.markPendingDraftsStatus(
+    conversation.id,
+    'outdated',
+    'Phụ huynh nhắn thêm tin mới trước khi bản nháp này được duyệt.',
+  );
+
+  const refreshedConv = repository.getConversationById(conversation.id)!;
+  broadcastEvent('message_created', { conversationId: conversation.id, message: savedMsg });
+  for (const d of outdated) {
+    broadcastEvent('draft_updated', { conversationId: conversation.id, draft: d });
+  }
+  broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+  const existingTimer = debounceTimers.get(conversation.id);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    debounceTimers.delete(conversation.id);
+  }
+
+  if (options?.immediate) {
+    const draft = await generateDraftForConversation(conversation.id);
+    return {
+      deduplicated: false,
+      conversation: repository.getConversationById(conversation.id)!,
+      message: savedMsg,
+      draft,
+    };
+  }
+
+  const delayMs = msg.channel === 'simulator' ? config.simulatorDebounceMs : config.debounceMs;
+  const timer = setTimeout(() => {
+    debounceTimers.delete(conversation.id);
+    void generateDraftForConversation(conversation.id).catch((err) => {
+      console.error(`[HITL] Failed to generate draft for conversation ${conversation.id}:`, err);
+    });
+  }, delayMs);
+  debounceTimers.set(conversation.id, timer);
+
+  return { deduplicated: false, conversation: refreshedConv, message: savedMsg };
+}
+
+export async function generateDraftForConversation(
+  conversationId: number,
+  reviewerInstruction?: string,
+): Promise<DraftRecord> {
+  const conv = repository.getConversationById(conversationId);
+  if (!conv) {
+    throw new HttpError(404, `Không tìm thấy hội thoại #${conversationId}`);
+  }
+
+  const outdated = repository.markPendingDraftsStatus(
+    conversationId,
+    'outdated',
+    reviewerInstruction
+      ? 'Đã thay thế bằng bản nháp viết lại theo yêu cầu người duyệt.'
+      : 'Đã thay thế bằng bản nháp mới hơn.',
+  );
+  for (const d of outdated) {
+    broadcastEvent('draft_updated', { conversationId, draft: d });
+  }
+
+  const latestBefore = repository.getLatestInboundMessage(conversationId);
+  const messages = repository.listMessages(conversationId, 20);
+  const faqs = repository.listFaqs();
+
+  const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction);
+
+  // Race-condition guard: if parent sent a newer message while AI was generating, mark this draft outdated
+  const latestAfter = repository.getLatestInboundMessage(conversationId);
+  const supersededWhileGenerating =
+    latestBefore && latestAfter && latestAfter.id !== latestBefore.id;
+
+  const draft = repository.createDraft({
+    conversationId,
+    triggerMessageId: latestBefore?.id ?? null,
+    draftText: aiResult.draftReply,
+    citations: aiResult.citations,
+    confidence: aiResult.confidence,
+    needsHumanAttention: aiResult.needsHumanAttention,
+    attentionReason: aiResult.attentionReason,
+    detectedLanguage: aiResult.detectedLanguage,
+    aiEngine: aiResult.aiEngine,
+    status: supersededWhileGenerating ? 'outdated' : 'pending',
+  });
+
+  const refreshedConv = repository.getConversationById(conversationId)!;
+  broadcastEvent('draft_created', { conversationId, draft });
+  broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+  return draft;
+}
+
+function check24HourWindow(conv: ConversationRecord): void {
+  const adapter = getChannelAdapter(conv.channel);
+  if (adapter.replyWindowHours === null || conv.channel === 'simulator') {
+    return;
+  }
+  if (!conv.lastInboundAt) {
+    return;
+  }
+  const lastInboundMs = Date.parse(conv.lastInboundAt);
+  if (!Number.isFinite(lastInboundMs)) {
+    return;
+  }
+  const elapsedHours = (Date.now() - lastInboundMs) / (1000 * 60 * 60);
+  if (elapsedHours > adapter.replyWindowHours) {
+    throw new HttpError(
+      400,
+      `Đã quá cửa sổ ${adapter.replyWindowHours} giờ của ${conv.channel === 'messenger' ? 'Facebook Messenger' : 'WhatsApp'} kể từ tin nhắn cuối của phụ huynh. Theo chính sách Meta, không thể gửi tin trả lời thường qua API; vui lòng liên hệ trực tiếp hoặc dùng Template.`,
+    );
+  }
+}
+
+export async function approveAndSendDraft(
+  draftId: number,
+  input?: {
+    editedText?: string;
+    reviewerName?: string;
+    saveAsFaq?: boolean;
+    faqQuestion?: string;
+  },
+): Promise<{
+  draft: DraftRecord;
+  outboundMessage: MessageRecord;
+  faq?: ApprovedFaqRecord;
+  deliveryNote?: string;
+}> {
+  const draft = repository.getDraftById(draftId);
+  if (!draft) {
+    throw new HttpError(404, `Không tìm thấy bản nháp #${draftId}`);
+  }
+  if (draft.status !== 'pending') {
+    throw new HttpError(
+      409,
+      `Bản nháp #${draftId} đang ở trạng thái "${draft.status}", không thể duyệt lại (có thể phụ huynh vừa nhắn tin mới hoặc bản nháp đã được xử lý).`,
+    );
+  }
+
+  const conv = repository.getConversationById(draft.conversationId);
+  if (!conv) {
+    throw new HttpError(404, `Không tìm thấy hội thoại #${draft.conversationId}`);
+  }
+
+  const finalText = (input?.editedText ?? draft.draftText).trim();
+  if (!finalText) {
+    throw new HttpError(400, 'Nội dung tin nhắn gửi đi không được để trống.');
+  }
+
+  check24HourWindow(conv);
+
+  const adapter = getChannelAdapter(conv.channel);
+  const sendResult = await adapter.sendMessage(conv.externalUserId, finalText);
+
+  const wasEdited = finalText !== draft.draftText.trim();
+  const sentAt = new Date().toISOString();
+  const updatedDraft = repository.updateDraftOutcome(draft.id, {
+    status: wasEdited ? 'edited_and_sent' : 'approved',
+    finalText,
+    reviewerName: input?.reviewerName?.trim() || 'Pythaverse Reviewer',
+    sentAt,
+  })!;
+
+  const outboundMetadata: Record<string, unknown> = {
+    draftId: draft.id,
+    wasEdited,
+    reviewerName: updatedDraft.reviewerName,
+    simulatedChannel: conv.simulatedChannel,
+  };
+
+  let outboxItem: BridgeOutboxItem | undefined;
+  if (conv.channel === 'extension') {
+    outboxItem = repository.enqueueBridgeOutbox({
+      conversationId: conv.id,
+      draftId: draft.id,
+      platform: conv.simulatedChannel ?? 'messenger',
+      externalUserId: conv.externalUserId,
+      displayName: conv.displayName,
+      threadUrl: conv.threadUrl,
+      text: finalText,
+    });
+    outboundMetadata.outboxId = outboxItem.id;
+    outboundMetadata.deliveryStatus = outboxItem.status;
+  }
+
+  const outboundMessage = repository.insertMessage({
+    conversationId: conv.id,
+    direction: 'outbound',
+    senderType: 'bot_approved',
+    text: finalText,
+    externalMessageId: sendResult.externalMessageId ?? null,
+    metadata: outboundMetadata,
+    createdAt: sentAt,
+  });
+
+  if (outboxItem) {
+    broadcastEvent('outbox_updated', { conversationId: conv.id, item: outboxItem });
+  }
+
+  repository.markConversationRead(conv.id);
+  releaseConversation(conv.id);
+
+  let createdFaq: ApprovedFaqRecord | undefined;
+  if (input?.saveAsFaq) {
+    const triggerMsg = conv.id ? repository.getLatestInboundMessage(conv.id) : null;
+    const questionText = (input.faqQuestion ?? triggerMsg?.text ?? '').trim();
+    if (questionText.length > 0) {
+      createdFaq = repository.createFaq({
+        question: questionText,
+        answer: finalText,
+        sourceDraftId: draft.id,
+        createdBy: updatedDraft.reviewerName,
+      });
+      broadcastEvent('faq_updated', { faq: createdFaq });
+    }
+  }
+
+  const refreshedConv = repository.getConversationById(conv.id)!;
+  broadcastEvent('draft_updated', { conversationId: conv.id, draft: updatedDraft });
+  broadcastEvent('message_created', { conversationId: conv.id, message: outboundMessage });
+  broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+  return {
+    draft: updatedDraft,
+    outboundMessage,
+    faq: createdFaq,
+    deliveryNote: sendResult.note,
+  };
+}
+
+export function rejectDraft(
+  draftId: number,
+  reviewerName?: string,
+  note?: string,
+): DraftRecord {
+  const draft = repository.getDraftById(draftId);
+  if (!draft) {
+    throw new HttpError(404, `Không tìm thấy bản nháp #${draftId}`);
+  }
+  if (draft.status !== 'pending') {
+    throw new HttpError(409, `Bản nháp #${draftId} đang ở trạng thái "${draft.status}", không thể từ chối.`);
+  }
+
+  const updated = repository.updateDraftOutcome(draft.id, {
+    status: 'rejected',
+    reviewerName: reviewerName?.trim() || 'Pythaverse Reviewer',
+    reviewerNote: note?.trim() || 'Người duyệt từ chối bản nháp.',
+  })!;
+
+  const refreshedConv = repository.getConversationById(draft.conversationId)!;
+  broadcastEvent('draft_updated', { conversationId: draft.conversationId, draft: updated });
+  broadcastEvent('conversation_updated', { conversation: refreshedConv });
+  return updated;
+}
+
+export async function sendManualReply(
+  conversationId: number,
+  text: string,
+  reviewerName?: string,
+): Promise<{ message: MessageRecord }> {
+  const conv = repository.getConversationById(conversationId);
+  if (!conv) {
+    throw new HttpError(404, `Không tìm thấy hội thoại #${conversationId}`);
+  }
+  const cleanText = text.trim();
+  if (!cleanText) {
+    throw new HttpError(400, 'Nội dung tin nhắn không được để trống.');
+  }
+
+  check24HourWindow(conv);
+
+  const adapter = getChannelAdapter(conv.channel);
+  const sendResult = await adapter.sendMessage(conv.externalUserId, cleanText);
+
+  const cancelled = repository.markPendingDraftsStatus(
+    conv.id,
+    'cancelled_by_native_reply',
+    'Đã hủy vì nhân sự gửi phản hồi thủ công.',
+  );
+
+  const manualMetadata: Record<string, unknown> = {
+    reviewerName: reviewerName?.trim() || 'Pythaverse Staff',
+    simulatedChannel: conv.simulatedChannel,
+  };
+
+  let outboxItem: BridgeOutboxItem | undefined;
+  if (conv.channel === 'extension') {
+    outboxItem = repository.enqueueBridgeOutbox({
+      conversationId: conv.id,
+      draftId: null,
+      platform: conv.simulatedChannel ?? 'messenger',
+      externalUserId: conv.externalUserId,
+      displayName: conv.displayName,
+      threadUrl: conv.threadUrl,
+      text: cleanText,
+    });
+    manualMetadata.outboxId = outboxItem.id;
+    manualMetadata.deliveryStatus = outboxItem.status;
+  }
+
+  const message = repository.insertMessage({
+    conversationId: conv.id,
+    direction: 'outbound',
+    senderType: 'human_manual',
+    text: cleanText,
+    externalMessageId: sendResult.externalMessageId ?? null,
+    metadata: manualMetadata,
+  });
+
+  if (outboxItem) {
+    broadcastEvent('outbox_updated', { conversationId: conv.id, item: outboxItem });
+  }
+
+  repository.markConversationRead(conv.id);
+  releaseConversation(conv.id);
+  const refreshedConv = repository.getConversationById(conv.id)!;
+  for (const d of cancelled) {
+    broadcastEvent('draft_updated', { conversationId: conv.id, draft: d });
+  }
+  broadcastEvent('message_created', { conversationId: conv.id, message });
+  broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+  return { message };
+}
+
+export function ackBridgeOutbox(
+  outboxId: number,
+  status: Exclude<BridgeOutboxStatus, 'queued'>,
+  errorMessage?: string | null,
+): BridgeOutboxItem {
+  const existing = repository.getBridgeOutboxById(outboxId);
+  if (!existing) {
+    throw new HttpError(404, `Không tìm thấy outbox #${outboxId}`);
+  }
+  const updated = repository.updateBridgeOutboxStatus(outboxId, status, errorMessage ?? null)!;
+  const conv = repository.getConversationById(updated.conversationId);
+  broadcastEvent('outbox_updated', { conversationId: updated.conversationId, item: updated });
+  if (conv) {
+    broadcastEvent('conversation_updated', { conversation: conv });
+  }
+  return updated;
+}

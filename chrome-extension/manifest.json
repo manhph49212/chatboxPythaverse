@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Pythaverse AIROC 2026 — Trợ lý Duyệt Chatbox",
+  "version": "1.2.0",
+  "description": "Tự động đồng bộ tin nhắn từ Meta Business Suite, Messenger, WhatsApp, Telegram, Zalo về Dashboard AIROC để duyệt và tự động gửi lại.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": [
+    "http://localhost:3000/*",
+    "http://127.0.0.1:3000/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Pythaverse AIROC Chatbox"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://business.facebook.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/messages/*",
+        "https://web.whatsapp.com/*",
+        "https://web.telegram.org/*",
+        "https://chat.zalo.me/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

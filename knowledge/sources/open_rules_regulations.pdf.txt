@@ -1,0 +1,350 @@
+--- PAGE 1 ---
+ 
+AIROC 2026 • OPEN CATEGORY 
+AI IoT Robotics Challenge - Open Category 
+ 
+RULES AND REGULATIONS 
+Updated 19 June 2026 
+© 2026 Pythaverse Pte Ltd. All Rights Reserved. 
+AIROC Open 
+AIROC Open is a project-based competition where participants develop their own robotics 
+solutions aligned with the current season's theme that solves a real-world problem. It is an 
+exciting and innovative competition that invites teams to push the boundaries of innovation in 
+numerous sectors, with a focus on pushing the boundaries of human inventiveness and 
+promoting breakthrough ideas. 
+On the competition day, teams will present their project and solution to the Judge Committee. 
+The judges will evaluate not only the project solutions but also the creative undertakings and 
+innovation aspects of each project.​
+ 
+2026 Theme: 
+Synapse City – The Pulse of the Smart City 2050 
+ 
+The year is 2050. 
+Across Southeast Asia, rapidly growing cities face unprecedented urban challenges. Traffic 
+congestion disrupts daily life, air pollution threatens public health, waste management systems 
+are overwhelmed, urban flooding becomes more frequent, and aging infrastructure struggles to 
+keep pace with expanding populations. Traditional city management systems can no longer 
+respond effectively to the growing complexity of modern urban life. 
+To address these challenges, a new vision emerges: Synapse City — an intelligent urban 
+ecosystem where the physical and digital worlds operate as one. 
+Powered by the convergence of Artificial Intelligence (AI), the Internet of Things (IoT), and 
+Digital Twin technology, Synapse City enables cities to sense, think, predict, and respond in real 
+time. Intelligent sensors continuously monitor urban conditions. AI analyzes data and anticipates 
+emerging issues before they escalate. Digital Twins create real-time virtual replicas of the city, 
+allowing stakeholders to visualize, simulate, and optimize critical decisions. 
+Through this interconnected urban nervous system, cities become more adaptive, resilient, 
+efficient, and sustainable. 
+However, the future of Synapse City is still being built. 
+
+--- PAGE 2 ---
+ 
+This year's challenge invites participants to become Urban Innovation Architects. Teams will 
+identify real-world urban challenges and develop innovative Cyber-Physical Systems to improve 
+environmental sustainability, optimize transportation, strengthen infrastructure, or enhance 
+public services. 
+Using robotics, automation, and creative engineering, teams are encouraged to leverage the 
+core technology pillars of Synapse City (AI, IoT, or Digital Twin) to enhance their projects.  
+Note: Teams are not strictly required to integrate all three technologies to participate; emphasis 
+is placed on the meaningful application of technology to solve the chosen problem. Please refer 
+to Section 3 for detailed Technology Benchmarks and bonus criteria.​
+ 
+Objective 
+To inspire the next generation of innovators to design intelligent Cyber-Physical Systems 
+that address real-world urban challenges, creating smarter, greener, safer, and more 
+resilient cities. 
+ 
+Key Theme 
+AI-Powered Urban Intelligence – Leverage Artificial Intelligence to help cities monitor 
+conditions, analyze data, predict emerging challenges, and make smarter decisions that improve 
+urban living. 
+Connected Cities Through IoT & Digital Twins – Build Cyber-Physical Systems that connect 
+physical infrastructure with digital counterparts, enabling real-time monitoring, simulation, 
+automation, and intelligent city management. 
+Sustainable & Resilient Urban Futures – Design innovative solutions that address environmental, 
+transportation, infrastructure, and community challenges while creating greener, safer, and more 
+resilient cities.​
+ 
+Speciﬁc Focus Areas 
+UN Sustainable Development Goal 3: Good Health and Well-Being 
+UN Sustainable Development Goal 6: Clean Water and Sanitation 
+UN Sustainable Development Goal 7: Affordable and Clean Energy 
+UN Sustainable Development Goal 9: Industry, Innovation and Infrastructure  
+UN Sustainable Development Goal 11: Sustainable Cities and Communities 
+UN Sustainable Development Goal 12: Responsible Consumption and Production  
+UN Sustainable Development Goal 13: Climate Action ​
+ 
+
+--- PAGE 3 ---
+ 
+ 
+GAME MECHANICS 
+ 
+ 
+Team Setup 
+ 
+Competition Category 
+●​ OPEN CATEGORY 
+Age Group 
+●​ 13 to 20 years old 
+Team Size 
+●​ 2 to 4 participants per team 
+●​ Guided by a Mentor (Aged 18 and above) 
+ 
+ Exhibition Booth Size 
+ 
+Project Size 
+●​ 1.2m x 1.2m (4 ft x 4 ft) 
+Booth Area 
+●​ 2m x 2m 
+*Number of tables, chairs, and power outlets will be provided subject to organizer availability.​
+*The Booth Area is subject to change depending on the venue. 
+
+--- PAGE 4 ---
+ 
+ Robot (Hardware) Limitation 
+The following hardware platforms are allowed in the competition. Teams may combine different 
+hardware platforms within a single solution. 
+ 
+Controller 
+●​ Each project MUST incorporate at least one (1) Pythaverse 
+Leanbot as part of the solution. 
+●​ Teams may freely integrate additional controllers, 
+computers, robotics platforms, sensors, actuators, and 
+external devices as needed (e.g., Arduino, ESP32, STM32, 
+Raspberry Pi, Micro:bit, LEGO, VEX, etc.). 
+Multi-Robot Systems 
+●​ Teams are encouraged to develop solutions involving multiple 
+robots or intelligent devices working collaboratively. 
+Technology Integration 
+●​ AI, IoT, and Digital Twin technologies are recommended. 
+Teams may incorporate any combination of these 
+technologies as an added advantage to enhance the project 
+solution.  
+Sensors 
+●​ No limitation on quantity or type 
+Motors & Actuators 
+●​ No limitation on quantity or type 
+Power Supply 
+●​ Robot must work on independent electric power supply 
+●​ Max 12 to 24-V 
+●​ Power banks are allowed 
+●​ No combustible device is allowed 
+Robot Communication 
+●​ Communication through one of or combination of Wi-Fi, 
+Ethernet, Bluetooth, and Radio Frequency (RF) are allowed 
+●​ Use of app or web panel for data communication or display is 
+allowed 
+Robot Control 
+●​ Robot needs to be programmed  
+●​ Remote control is not allowed 
+Number of Platform 
+●​ No maximum number of robots, controllers, or hardware 
+platforms is imposed. 
+ 
+
+--- PAGE 5 ---
+ 
+ 
+Software & Connectivity 
+ 
+Programming Languages 
+& Software 
+●​ No restrictions on programming languages or development 
+tools.  
+●​ Teams can freely use Block-based or Text-based 
+environments. 
+Connectivity & 
+Communication 
+●​ Teams may use wired or wireless communication methods as 
+required by their solution. 
+●​ Internet connectivity, cloud services, mobile applications, 
+dashboards, and web-based interfaces are permitted. 
+ 
+Field Model Limitation 
+ 
+Materials 
+●​ Using the allocated Robot Hardware as Field model is allowed  
+●​ 3D Print ﬁeld model is allowed 
+●​ External building materials and creative crafting materials 
+are allowed  
+ 
+ 
+                  TECHNOLOGY BENCHMARKS 
+ 
+ 
+The Technology Pillars below represent the vision of Synapse City and serve as reference points 
+for teams when developing their solutions. 
+Teams are encouraged to explore and apply these technologies where relevant. The use of these 
+technologies are recommended. However, projects that apply them meaningfully and effectively 
+have the added advantage in demonstrating greater technical depth, innovation, and alignment 
+with the competition theme. 
+ 
+Technology Pillar 
+Benchmark Description for Teams 
+AI (Artificial Intelligence) 
+– The Smart "Brain" 
+●​ AI enables systems to analyze information, make decisions, 
+solve problems, or respond intelligently to changing 
+conditions. 
+IoT (Internet of Things) 
+– The "Nervous System" 
+●​ IoT enables devices, sensors, and systems to collect, 
+exchange, and utilize data to improve awareness and 
+coordination.​
+ 
+Digital Twin 
+– The Digital "Mirror" 
+●​ A Digital Twin is a digital representation of a physical system 
+that can be used for monitoring, visualization, simulation, or 
+analysis. 
+ 
+Advice for Teams: Teams are encouraged to apply technologies that best support their chosen 
+solution. Effective problem-solving and system design are valued more highly than the number of 
+technologies used. 
+ 
+
+--- PAGE 6 ---
+ 
+           DEVELOPMENT GUIDELINES 
+ 
+ 
+The AIROC Open competition encourages teams to explore, learn, and apply emerging 
+technologies in meaningful ways while developing their project solutions. 
+ 
+AI-Assisted 
+Development 
+●​ Teams may use AI-assisted tools for coding, design, research, 
+content creation, data analysis, testing, and debugging. 
+●​ Teams must be able to explain, justify, and demonstrate a 
+clear understanding of all aspects of their project. 
+●​ Judges may ask questions to assess the team's understanding, 
+implementation decisions, and ownership of the work 
+presented. 
+Open-Source Resources 
+●​ The use of open-source hardware, software, libraries, 
+frameworks, datasets, and publicly available resources is 
+permitted. 
+●​ Teams should acknowledge major resources used in their 
+project where appropriate.​
+​
+ 
+Originality & Innovation 
+●​ Teams are encouraged to build upon existing technologies 
+and ideas while demonstrating meaningful customization, 
+innovation, and problem-solving. 
+●​ Projects should reflect the team's own design decisions, 
+engineering effort, and creative contributions. 
+ 
+ 
+ 
+
+--- PAGE 7 ---
+ 
+(PRE) EXHIBITION OVERVIEW 
+ 
+ 
+Pre-Exhibition Checklist 
+As part of the qualification and exhibition process, participants must prepare the following items 
+as part of their exhibition resources. Participants are also encouraged to create additional 
+resources beyond those listed here that will enhance their project. 
+ 
+Resources 
+Requirement 
+1. Project Report 
+A report documenting the problem, proposed solution, system 
+design, implementation process, testing results, and project 
+impact. 
+​Project Title & Team Info 
+​Problem Statement 
+​Solution Overview 
+​Design Architecture 
+​Testing & Validation Results 
+​Project Development Timeline & Journal 
+​References 
+ 
+Requirements: 
+●​ Maximum Pages: 10 pages single-sided, or 5 pages 
+double-sided, including attachments but excluding the 
+front page, table of contents, and list of sources. 
+●​ File Type: PDF 
+●​ Language: English 
+2. Project Video 
+A video demonstrating the project concept, prototype 
+functionality, and key technical features. 
+​Problem Overview  
+​Proposed Solution  
+​Prototype Demonstration 
+​Key Features  
+ 
+Requirements: 
+●​ Maximum Length: 2-3 minutes 
+●​ Language: English (subtitles optional)   
+●​ Format: MP4 or MOV, 1080p 
+
+--- PAGE 8 ---
+ 
+3. Project Solution 
+Prototype 
+A functional Cyber-Physical System prototype for exhibition and 
+judging. 
+​Physical System / Robot 
+​Sensors and Devices 
+​Software Components 
+​AI, IoT, and/or Digital Twin Features (where applicable) 
+ 
+Requirements: 
+●​ Must operate within the allocated 2m × 2m booth space 
+using the provided exhibition table. 
+●​ Must support a 5-minute live autonomous demonstration. 
+●​ Teams are responsible for any required internet 
+connectivity. 
+4. Research Poster Pitch 
+A poster summarizing the project, technologies used, 
+implementation results, and project impact. 
+ 
+Requirements: 
+●​ Size: A1 (594 x 841 mm) or A0 (841 x 1189 mm) 
+ 
+Project Submission  
+Teams are required to submit all required project materials through the OFFICIAL SUBMISSION 
+PORTAL before the SUBMISSION DEADLINE, allowing the judging panel sufficient time for 
+preliminary review and qualification screening prior to the International Finals.  
+All active portal links, detailed submission guidelines, file requirements, and exact deadlines are 
+hosted directly on the official AIROC 2026 website. 
+ 
+
+--- PAGE 9 ---
+ 
+ 
+ 
+     EXHIBITION OVERVIEW 
+ 
+ 
+ 
+ 
+Phases​
+Exhibition Flow 
+Preparation 
+●​ Teams are required to set up the booth within the allocated time 
+frame based on the Competition Event Schedule (refer to AIROC 
+2026 website). 
+●​ At least 1 team member must be at the booth all times to man the 
+booth. 
+Presentation 
+& 
+Demonstration 
+●​ A Presentation Slot for each team will be provided randomly. 
+●​ Teams will present their project, including the problem addressed, 
+solution design, development journey, key features, and project 
+impact to the Judging Panel. 
+●​ Teams must demonstrate the functionality of their project prototype 
+during the exhibition. The demonstration should clearly showcase the 
+system's operation and key capabilities. 
+●​ Each team will be given approximately 5 minutes for Presentation 
+& Demonstration. 
+Q&A 
+●​ Questions and answers from the panelist will be approximately 5 
+minutes per team. 
+*Projects will be judged based on the team’s submission, exhibition and evaluation according to the 
+rubric criteria. Refer to the Scoring Rubrics for more details. 
+*The judges reserve the right to determine or adjust the final duration at their discretion. 

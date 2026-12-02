@@ -1,0 +1,188 @@
+--- PAGE 1 ---
+Leanbot Regular
+Version: V1.1
+Updated 21 August 2026
+Field Model Setup and 
+Mission Success Criteria
+
+--- PAGE 2 ---
+FIELD MODEL 
+SETUP
+
+--- PAGE 3 ---
+FIELD 
+TRACK
+4 feet
+4 feet
+
+--- PAGE 4 ---
+FIELD MODEL
+Block dimension: L 1.5cm x W 2.5cm x H 7.5 cm
+NEUTRALIZER (colored rectangle blocks with white stripe)
+POLLUTION (colored rectangle blocks) will be randomly placed
+in the 4 locations of city zones.
+
+--- PAGE 5 ---
+Field Track Area - City Zones
+• ZONE A - BUSINESS CENTER: 
+Financial command center
+• ZONE B - INNOVATOR CAMPUS: 
+Financial command center
+• ZONE C - GREEN ENERGY: Clean 
+renewable energy source
+• ZONE D - WATERFRONT DISTRICT: 
+Maritime logistics hub
+• ZONE E - MOBILITY HUB: Rapid transit 
+and resource network
+• ZONE F - INDUSTRIAL AUTOMATION: 
+AI-driven manufacturing core
+• ZONE G - ECO DISTRICT: Sustainable 
+high-tech living
+• ZONE H - DIGITAL DOWNTOWN: Start 
+zone and analysis lab
+• CRL - CRISIS RESPONSE LAB: Rapid 
+transit and resource network
+• STORAGE AREA: S1 - S6:
+      Store Neutralizer blocks
+
+--- PAGE 6 ---
+Field Track Area - City Zones
+●Each City Zone has four marked positions (1, 2, 3, 4). 
+●These positions are used to place a Pollution Block when instructed. 
+●Each City Zone can contain a maximum of one Pollution Block
+This image is an example illustrating the placement position of the 
+Pollution Block.
+
+--- PAGE 7 ---
+Field Model Setup
+●
+CONTAINMENT AREA: This is the area where teams 
+must deliver the Pollution Blocks and Neutralizer Units 
+to complete the mission.
+
+--- PAGE 8 ---
+●This is the Storage Area for placing Neutralizer Units. 
+●Students decide the placement.
+●Important Note: Neutralizer placement must be finalized 
+before the official run starts. Once the 2-minute competition 
+period begins, participants are not allowed to change, 
+move, or reposition any Neutralizer Unit in the Storage Area.
+(This is an example showing the placement of Neutralizer Units at 
+S1 and S5)
+Field Model Setup
+
+--- PAGE 9 ---
+●
+CRL (Crisis Response Lab): The starting and ending 
+terminal for sample analysis.
+Field Model Setup
+
+--- PAGE 10 ---
+MISSION SUCCESS 
+CRITERIA
+
+--- PAGE 11 ---
+Initial Position of Robot in CRL
+Requirements:
+●
+Before executing the robot missions, the robot must be placed completely inside the CRL area.
+●
+From top-down angle, no parts of the robot should overlap the black border/line around CRL.
+
+--- PAGE 12 ---
+C
+Mission: CONTAINMENT 
+Contain each reported pollution 
+(source) to its corresponding 
+Containment Area.
+ROBOT EXECUTION
+• TRAVEL to polluted City zone.
+• MOVE Pollution block into 
+corresponding Containment area.
+SCORE +45 per block
+ROBOT MISSIONS (CONTAINMENT)
+
+--- PAGE 13 ---
+Success Criteria
+●A Pollution Block is successfully contained when any part of the Pollution Block touches the surface of, and 
+overlaps, the corresponding Containment Area.
+●The score is still awarded even if the Leanbot is still touching the Pollution Block at the end of the run.
+Mission 01. Containment
+
+--- PAGE 14 ---
+Mission: NEUTRALIZATION
+Neutralize polluted City zones with 
+dedicated neutralizerS.
+ROBOT EXECUTION
+• COLLECT Neutralizer from Storage 
+area.
+• DELIVER Neutralizer to 
+corresponding Containment area.
+SCORE +160 per pair
+ROBOT MISSIONS (NEUTRALIZATION)
+
+--- PAGE 15 ---
+Success Criteria
+A Neutralizer unit is successfully deployed, when:
+●mission 01 Containment success
+●any part of Neutralizer unit touches the surface of, or overlaps the Containment Area; and, 
+●its colour matches the colour of the Pollution block within.
+The score is still awarded even if the Leanbot is still touching the Neutralizer Unit at the end of the run. 
+Mission 02. Neutralizer
+
+--- PAGE 16 ---
+Mission: ANALYSIS
+Retrieve Pollution samples for 
+further investigation & analysis.
+ROBOT EXECUTION
+• TRAVEL to polluted City zone.
+• TRANSPORT Pollution block BACK 
+to the CRL for analysis.
+SCORE +100 per block
++150 per MYSTERY BLOCK
+(only for master category)
+ROBOT MISSIONS (ANALYSIS)
+
+--- PAGE 17 ---
+Success Criteria
+●A Pollution Block is successfully retrieved for analysis when any part of the Pollution Block touches the surface of, or 
+overlaps, the valid CRL Area.
+●The score is still awarded even if the Leanbot is still touching the Pollution Block at the end of the run. 
+Mission 03. Analysis
+
+--- PAGE 18 ---
+ROBOT MISSIONS (RETURN)
+robot(S) should start and 
+finish at the CRL (Crisis 
+Response Lab).
+START & RETURN
+SCORE +40 per ROBOT That
+Finishes in CRL
+
+--- PAGE 19 ---
+Position of Robot in CRL When Stopping (End of Mission) 
+To Earn Bonus Point
+Requirements :
+●
+At the end of the mission, when robot stopping, each robot earns 40 bonus points 
+if both wheels are completely inside the CRL.
+RETURN
+
+--- PAGE 20 ---
+SCORING EXAMPLE
+(EXPLORER  CATEGORY)
+
+--- PAGE 21 ---
+SCORING EXAMPLE
+(CREATOR  CATEGORY)
+
+--- PAGE 22 ---
+SCORING EXAMPLE
+(INNOVATOR  CATEGORY)
+
+--- PAGE 23 ---
+SCORING EXAMPLE
+(MASTER  CATEGORY)
+
+--- PAGE 24 ---
+Thank You

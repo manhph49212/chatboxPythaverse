@@ -1,0 +1,546 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { config } from '../src/config.js';
+import { closeDatabase, initDatabase } from '../src/db/database.js';
+import { repository } from '../src/db/repository.js';
+import { getKnowledgeSummary, loadKnowledgeBase } from '../src/ai/knowledge.js';
+import {
+  BOT_ECHO_METADATA,
+  parseMessengerPayload,
+  verifyMessengerQuery,
+  verifyMetaSignature,
+} from '../src/channels/messenger.js';
+import { parseWhatsAppPayload, verifyWhatsAppQuery } from '../src/channels/whatsapp.js';
+import { parseTelegramPayload } from '../src/channels/telegram.js';
+import { createApp } from '../src/server.js';
+import {
+  approveAndSendDraft,
+  clearAllDebounceTimers,
+  handleIncomingMessage,
+  HttpError,
+} from '../src/services/hitl.js';
+
+async function run() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'airoc-smoke-'));
+  const tmpDb = path.join(tmpDir, 'test.sqlite');
+
+  try {
+    // 1. Knowledge base check
+    const { markdown, sections } = loadKnowledgeBase(true);
+    const summary = getKnowledgeSummary();
+    assert.ok(markdown.length > 10_000, 'Knowledge base markdown should be loaded');
+    assert.ok(sections.length >= 10, 'Knowledge base should contain structured sections');
+    assert.equal(summary.sourceFiles.length, 11, 'All 11 extracted source files should be present');
+    assert.ok(markdown.includes('Clarification 25/11'), 'Should include 25-Nov clarifications');
+    assert.ok(markdown.includes('USD 200'), 'Should include international fee info');
+
+    // 2. Database initialization
+    await initDatabase(tmpDb);
+
+    // 3. Incoming parent message -> pending draft, NO outbound sent yet
+    const res1 = await handleIncomingMessage(
+      {
+        channel: 'simulator',
+        simulatedChannel: 'messenger',
+        externalUserId: 'parent_test_1',
+        displayName: 'Chị Hương',
+        text: 'Nếu đội Innovator thi 2 robot mà 1 robot bị hỏng giữa chừng thì sao ạ?',
+        externalMessageId: 'ext_msg_1',
+        timestampMs: Date.now(),
+      },
+      { immediate: true },
+    );
+
+    assert.equal(res1.deduplicated, false);
+    assert.ok(res1.draft, 'Draft should be generated');
+    assert.equal(res1.draft.status, 'pending');
+    assert.ok(res1.draft.citations.length > 0, 'Draft should include citations');
+
+    let msgs = repository.listMessages(res1.conversation.id);
+    assert.equal(msgs.length, 1, 'Only inbound parent message should exist before approval');
+    assert.equal(msgs[0].direction, 'inbound');
+
+    // 4. Rapid follow-up message -> marks previous draft outdated & creates new draft
+    const res2 = await handleIncomingMessage(
+      {
+        channel: 'simulator',
+        simulatedChannel: 'messenger',
+        externalUserId: 'parent_test_1',
+        displayName: 'Chị Hương',
+        text: 'À cho hỏi thêm lệ phí quốc tế bảng Innovator là bao nhiêu?',
+        externalMessageId: 'ext_msg_2',
+        timestampMs: Date.now() + 100,
+      },
+      { immediate: true },
+    );
+
+    const oldDraft = repository.getDraftById(res1.draft.id)!;
+    assert.equal(oldDraft.status, 'outdated', 'Old pending draft must become outdated');
+    assert.ok(res2.draft, 'New draft must be generated');
+    assert.equal(res2.draft.status, 'pending', 'New draft must be pending');
+
+    // Approving an outdated draft must fail with 409 Conflict
+    await assert.rejects(
+      () => approveAndSendDraft(oldDraft.id),
+      (err: unknown) => err instanceof HttpError && err.statusCode === 409,
+    );
+
+    // 5. Approve & edit latest draft + save as FAQ
+    const draft2 = res2.draft;
+    const editedReply = `${draft2.draftText}\n\n(Đã kiểm tra xác nhận bởi Pythaverse Admin.)`;
+    const approved = await approveAndSendDraft(draft2.id, {
+      editedText: editedReply,
+      reviewerName: 'Tester Admin',
+      saveAsFaq: true,
+      faqQuestion: 'Lệ phí và xử lý hỏng 1 robot bảng Innovator?',
+    });
+
+    assert.equal(approved.draft.status, 'edited_and_sent');
+    assert.equal(approved.outboundMessage.direction, 'outbound');
+    assert.equal(approved.outboundMessage.senderType, 'bot_approved');
+    assert.ok(approved.faq && approved.faq.id > 0, 'Approved FAQ should be saved');
+
+    // Double-approval must fail with 409
+    await assert.rejects(
+      () => approveAndSendDraft(draft2.id),
+      (err: unknown) => err instanceof HttpError && err.statusCode === 409,
+    );
+
+    // 6. Deduplication check
+    const dup = await handleIncomingMessage({
+      channel: 'simulator',
+      simulatedChannel: 'messenger',
+      externalUserId: 'parent_test_1',
+      displayName: 'Chị Hương',
+      text: 'Duplicate payload',
+      externalMessageId: 'ext_msg_2',
+      timestampMs: Date.now(),
+    });
+    assert.equal(dup.deduplicated, true);
+
+    // 7. Native human Echo cancels pending draft
+    const res3 = await handleIncomingMessage(
+      {
+        channel: 'simulator',
+        simulatedChannel: 'messenger',
+        externalUserId: 'parent_test_1',
+        displayName: 'Chị Hương',
+        text: 'Cho hỏi thêm về vòng Việt Nam và hoàn phí nếu bé ốm?',
+        externalMessageId: 'ext_msg_3',
+        timestampMs: Date.now() + 200,
+      },
+      { immediate: true },
+    );
+    assert.equal(res3.draft?.needsHumanAttention, true, 'Out-of-scope question must flag needsHumanAttention');
+
+    await handleIncomingMessage({
+      channel: 'simulator',
+      simulatedChannel: 'messenger',
+      externalUserId: 'parent_test_1',
+      displayName: 'Chị Hương',
+      text: 'Admin đã gọi điện tư vấn trực tiếp cho chị rồi nhé.',
+      externalMessageId: 'ext_echo_1',
+      timestampMs: Date.now() + 300,
+      isEcho: true,
+    });
+
+    const cancelledDraft = repository.getDraftById(res3.draft!.id)!;
+    assert.equal(cancelledDraft.status, 'cancelled_by_native_reply');
+
+    // 8. Webhook parsers & Meta signature verification
+    assert.equal(
+      verifyMessengerQuery({
+        'hub.mode': 'subscribe',
+        'hub.verify_token': config.messenger.verifyToken,
+        'hub.challenge': '12345',
+      }).challenge,
+      '12345',
+    );
+    assert.equal(
+      verifyWhatsAppQuery({
+        'hub.mode': 'subscribe',
+        'hub.verify_token': config.whatsapp.verifyToken,
+        'hub.challenge': '67890',
+      }).challenge,
+      '67890',
+    );
+
+    const fbParsed = parseMessengerPayload({
+      object: 'page',
+      entry: [
+        {
+          messaging: [
+            { sender: { id: 'psid_1' }, timestamp: 1700000000000, message: { mid: 'm1', text: 'Hi FB' } },
+            {
+              sender: { id: 'page_1' },
+              recipient: { id: 'psid_1' },
+              timestamp: 1700000001000,
+              message: { mid: 'm_bot', text: 'Bot echo', is_echo: true, metadata: BOT_ECHO_METADATA },
+            },
+            {
+              sender: { id: 'page_1' },
+              recipient: { id: 'psid_1' },
+              timestamp: 1700000002000,
+              message: { mid: 'm_human', text: 'Human echo', is_echo: true },
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(fbParsed.length, 2, 'Bot self-echo must be ignored; human echo & parent msg kept');
+    assert.equal(fbParsed[0].isEcho, false);
+    assert.equal(fbParsed[1].isEcho, true);
+
+    const waParsed = parseWhatsAppPayload({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                contacts: [{ wa_id: '84901234567', profile: { name: 'Anh Minh' } }],
+                messages: [{ id: 'wamid.1', from: '84901234567', timestamp: '1700000000', type: 'text', text: { body: 'Hi WA' } }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    assert.equal(waParsed.length, 1);
+    assert.equal(waParsed[0].displayName, 'Anh Minh');
+
+    const tgParsed = parseTelegramPayload({
+      message: {
+        message_id: 99,
+        date: 1700000000,
+        text: 'Hi TG',
+        from: { id: 555, first_name: 'Minh', last_name: 'Tran' },
+        chat: { id: 555 },
+      },
+    });
+    assert.equal(tgParsed.length, 1);
+    assert.equal(tgParsed[0].displayName, 'Minh Tran');
+
+    // Signature test (when secret temporarily set)
+    const mutableConfig = config as { metaAppSecret: string };
+    const prevSecret = mutableConfig.metaAppSecret;
+    mutableConfig.metaAppSecret = 'test_secret_123';
+    const raw = Buffer.from('{"hello":"world"}', 'utf8');
+    const validSig = `sha256=${crypto.createHmac('sha256', 'test_secret_123').update(raw).digest('hex')}`;
+    assert.equal(verifyMetaSignature(raw, validSig), true);
+    assert.equal(verifyMetaSignature(raw, 'sha256=deadbeef'), false);
+    mutableConfig.metaAppSecret = prevSecret;
+
+    // 9. Express HTTP server endpoint probe (start, probe, close in-process)
+    closeDatabase();
+    const app = await createApp({ dbPath: ':memory:' });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => server.once('listening', () => resolve()));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const healthRes = await fetch(`${baseUrl}/api/health`);
+      assert.equal(healthRes.status, 200);
+
+      const htmlRes = await fetch(`${baseUrl}/`);
+      assert.equal(htmlRes.status, 200);
+      const htmlText = await htmlRes.text();
+      assert.ok(htmlText.includes('Pythaverse AIROC 2026'));
+
+      // Unauthenticated dashboard API must be blocked with 401
+      const unauthConv = await fetch(`${baseUrl}/api/conversations`);
+      assert.equal(unauthConv.status, 401);
+
+      // Login with default seeded admin
+      const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: config.auth.adminUsername,
+          password: config.auth.adminPassword,
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const setCookie = loginRes.headers.get('set-cookie') ?? '';
+      const sessionCookie = setCookie.split(';')[0];
+      assert.ok(sessionCookie.includes('ptv_airoc_session='), 'Login must set session cookie');
+
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Cookie: sessionCookie,
+      };
+
+      const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: sessionCookie } });
+      const meJson = (await meRes.json()) as { authEnabled: boolean; user: { username: string; role: string } | null };
+      assert.equal(meJson.authEnabled, true);
+      assert.equal(meJson.user?.role, 'admin');
+
+      const statusRes = await fetch(`${baseUrl}/api/status`, { headers: { Cookie: sessionCookie } });
+      assert.equal(statusRes.status, 200);
+      const statusJson = (await statusRes.json()) as { ok: boolean; knowledge: { sourceCount: number } };
+      assert.equal(statusJson.ok, true);
+      assert.equal(statusJson.knowledge.sourceCount, 11);
+
+      const knowRes = await fetch(`${baseUrl}/api/knowledge`, { headers: { Cookie: sessionCookie } });
+      assert.equal(knowRes.status, 200);
+
+      const simRes = await fetch(`${baseUrl}/api/simulator/send`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          simulatedChannel: 'whatsapp',
+          text: 'Con mình 10 tuổi thi bảng nào và lệ phí bao nhiêu?',
+          immediate: true,
+        }),
+      });
+      assert.equal(simRes.status, 201);
+      const simJson = (await simRes.json()) as { conversation: { id: number }; draft?: { id: number; status: string } };
+      assert.equal(simJson.draft?.status, 'pending');
+
+      // Staff user CRUD + conversation presence claim
+      const newUserRes = await fetch(`${baseUrl}/api/users`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          username: 'reviewer.mai',
+          displayName: 'Cô Mai',
+          password: 'password123',
+          role: 'reviewer',
+        }),
+      });
+      assert.equal(newUserRes.status, 201);
+      const newUserJson = (await newUserRes.json()) as { user: { id: number } };
+
+      const claimRes = await fetch(`${baseUrl}/api/conversations/${simJson.conversation.id}/claim`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: '{}',
+      });
+      assert.equal(claimRes.status, 200);
+
+      const convRes = await fetch(`${baseUrl}/api/conversations`, { headers: { Cookie: sessionCookie } });
+      assert.equal(convRes.status, 200);
+      const convJson = (await convRes.json()) as {
+        conversations: Array<{ claimedBy?: { displayName: string } | null }>;
+        stats: { pendingDrafts: number };
+      };
+      assert.equal(convJson.conversations.length, 1);
+      assert.equal(convJson.stats.pendingDrafts, 1);
+      assert.ok(convJson.conversations[0].claimedBy?.displayName);
+
+      const delUserRes = await fetch(`${baseUrl}/api/users/${newUserJson.user.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(delUserRes.status, 200);
+
+      const approveRes = await fetch(`${baseUrl}/api/drafts/${simJson.draft!.id}/approve`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ reviewerName: 'HTTP Probe Admin' }),
+      });
+      assert.equal(approveRes.status, 200);
+
+      // 10. Extension assist endpoint + X-Bridge-Key + CORS check
+      const prevBridgeKey = (config as { bridgeApiKey: string }).bridgeApiKey;
+      (config as { bridgeApiKey: string }).bridgeApiKey = 'test_bridge_key_999';
+
+      const badAssist = await fetch(`${baseUrl}/api/assist/draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Bridge-Key': 'wrong_key' },
+        body: JSON.stringify({ questionText: 'Test' }),
+      });
+      assert.equal(badAssist.status, 401);
+
+      const assistRes = await fetch(`${baseUrl}/api/assist/draft`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Bridge-Key': 'test_bridge_key_999',
+          Origin: 'chrome-extension://abcdefghijklmnop',
+        },
+        body: JSON.stringify({
+          platform: 'Meta Business Suite',
+          questionText: 'Lệ phí bảng Master là bao nhiêu USD?',
+        }),
+      });
+      assert.equal(assistRes.status, 200);
+      assert.equal(
+        assistRes.headers.get('access-control-allow-origin'),
+        'chrome-extension://abcdefghijklmnop',
+      );
+      const assistJson = (await assistRes.json()) as {
+        ok: boolean;
+        conversationId?: number;
+        draftId?: number;
+        draft?: { draftReply: string; citations: unknown[] };
+      };
+      assert.equal(assistJson.ok, true);
+      assert.ok((assistJson.conversationId ?? 0) > 0, 'Assist endpoint must persist conversation to Dashboard');
+      assert.ok((assistJson.draftId ?? 0) > 0, 'Assist endpoint must persist pending draft to Dashboard');
+      assert.ok((assistJson.draft?.draftReply ?? '').length > 10);
+
+      const convAfterAssist = (await (
+        await fetch(`${baseUrl}/api/conversations`, { headers: { Cookie: sessionCookie } })
+      ).json()) as {
+        conversations: Array<{ id: number; pendingDraftCount?: number }>;
+      };
+      assert.ok(
+        convAfterAssist.conversations.some((c) => c.id === assistJson.conversationId && (c.pendingDraftCount ?? 0) > 0),
+        'Persisted assist conversation must appear on Dashboard with pending draft',
+      );
+
+      // 11. Chrome Extension files & manifest check
+      const extDir = path.resolve(process.cwd(), 'chrome-extension');
+      const manifestRaw = fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8');
+      const manifest = JSON.parse(manifestRaw) as {
+        manifest_version: number;
+        permissions: string[];
+        content_scripts: Array<{ matches: string[] }>;
+      };
+      assert.equal(manifest.manifest_version, 3);
+      assert.ok(manifest.permissions.includes('tabs'));
+      assert.ok(manifest.content_scripts[0].matches.includes('https://business.facebook.com/*'));
+      for (const f of ['background.js', 'content.js', 'popup.html', 'popup.js']) {
+        assert.ok(fs.existsSync(path.join(extDir, f)), `Missing extension file ${f}`);
+      }
+
+      // 12. Two-way Extension Bridge end-to-end flow (heartbeat -> incoming -> approve -> outbox -> ack)
+      const bridgeHeaders = {
+        'Content-Type': 'application/json',
+        'X-Bridge-Key': 'test_bridge_key_999',
+      };
+
+      const hbRes = await fetch(`${baseUrl}/api/bridge/heartbeat`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'Meta Business Suite',
+          tabUrl: 'https://business.facebook.com/latest/inbox/all/?selected_item_id=100074725565183',
+        }),
+      });
+      assert.equal(hbRes.status, 200);
+      const hbJson = (await hbRes.json()) as { connected: boolean };
+      assert.equal(hbJson.connected, true);
+
+      const statusAfterHb = (await (
+        await fetch(`${baseUrl}/api/status`, { headers: { 'X-Bridge-Key': 'test_bridge_key_999' } })
+      ).json()) as {
+        channels: { extension: { connected: boolean } };
+      };
+      assert.equal(statusAfterHb.channels.extension.connected, true);
+
+      const incRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: '100074725565183',
+          displayName: 'Chị Mai (Facebook)',
+          threadUrl: 'https://business.facebook.com/latest/inbox/all/?selected_item_id=100074725565183',
+          messages: [
+            {
+              externalMessageId: 'ext_msg_fb_1',
+              role: 'parent',
+              text: 'Chào shop, con mình 12 tuổi thi bảng nào ạ?',
+            },
+          ],
+        }),
+      });
+      assert.equal(incRes.status, 200);
+      const incJson = (await incRes.json()) as {
+        ok: boolean;
+        conversationId: number;
+        ingestedCount: number;
+        draft?: { id: number; status: string };
+      };
+      assert.equal(incJson.ok, true);
+      assert.equal(incJson.ingestedCount, 1);
+      assert.equal(incJson.draft?.status, 'pending');
+
+      // Re-sending same message must deduplicate cleanly
+      const incDupRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: '100074725565183',
+          displayName: 'Chị Mai (Facebook)',
+          messages: [
+            {
+              externalMessageId: 'ext_msg_fb_1',
+              role: 'parent',
+              text: 'Chào shop, con mình 12 tuổi thi bảng nào ạ?',
+            },
+          ],
+        }),
+      });
+      const incDupJson = (await incDupRes.json()) as { ingestedCount: number; skippedCount: number };
+      assert.equal(incDupJson.ingestedCount, 0);
+      assert.equal(incDupJson.skippedCount, 1);
+
+      // Approving draft from Dashboard must enqueue item in bridge_outbox
+      const extApproveRes = await fetch(`${baseUrl}/api/drafts/${incJson.draft!.id}/approve`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ reviewerName: 'Dashboard Reviewer' }),
+      });
+      assert.equal(extApproveRes.status, 200);
+
+      const outboxRes = await fetch(`${baseUrl}/api/bridge/outbox`, { headers: { 'X-Bridge-Key': 'test_bridge_key_999' } });
+      assert.equal(outboxRes.status, 200);
+      const outboxJson = (await outboxRes.json()) as {
+        items: Array<{ id: number; externalUserId: string; status: string; threadUrl: string | null }>;
+      };
+      assert.equal(outboxJson.items.length, 1);
+      assert.equal(outboxJson.items[0].externalUserId, '100074725565183');
+      assert.equal(outboxJson.items[0].status, 'queued');
+      assert.ok(outboxJson.items[0].threadUrl?.includes('100074725565183'));
+
+      // Extension ACK marks outbox as sent & clears queued list
+      const ackRes = await fetch(`${baseUrl}/api/bridge/outbox/${outboxJson.items[0].id}/ack`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({ status: 'sent' }),
+      });
+      assert.equal(ackRes.status, 200);
+
+      const outboxAfterAck = (await (
+        await fetch(`${baseUrl}/api/bridge/outbox`, { headers: { 'X-Bridge-Key': 'test_bridge_key_999' } })
+      ).json()) as {
+        items: unknown[];
+      };
+      assert.equal(outboxAfterAck.items.length, 0);
+
+      const convDetailAfterAck = (await (
+        await fetch(`${baseUrl}/api/conversations/${incJson.conversationId}`, { headers: { Cookie: sessionCookie } })
+      ).json()) as {
+        conversation: { threadUrl: string | null };
+        messages: Array<{ direction: string; metadata: { deliveryStatus?: string } | null }>;
+      };
+      assert.ok(convDetailAfterAck.conversation.threadUrl?.includes('100074725565183'));
+      const lastOutbound = convDetailAfterAck.messages.find((m) => m.direction === 'outbound');
+      assert.equal(lastOutbound?.metadata?.deliveryStatus, 'sent');
+
+      (config as { bridgeApiKey: string }).bridgeApiKey = prevBridgeKey;
+    } finally {
+      server.close();
+    }
+
+    console.log('ALL SMOKE TESTS PASSED SUCCESSFULLY');
+  } finally {
+    clearAllDebounceTimers();
+    closeDatabase();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+run().catch((err) => {
+  console.error('SMOKE TEST FAILED:', err);
+  process.exit(1);
+});

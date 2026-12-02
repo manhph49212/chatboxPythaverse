@@ -1,0 +1,117 @@
+--- PAGE 1 ---
+ 
+Updated: 25 NOVEMBER 2026 
+AIROC INTERNATIONAL 2026​
+REGULAR CATEGORY – RULE CLARIFICATIONS​
+QUESTIONS & ANSWERS 
+Applicable Categories: Explorer, Creator, Innovator and Master. 
+Purpose: The Official Rulebook, FAQs and Scoring Criteria are available on the AIROC website. This supplementary document 
+provides practical clarifications on specific competition situations to help teams, coaches and referees understand and apply those 
+published rules consistently. 
+PART I. GENERAL CLARIFICATIONS – ALL FOUR CATEGORIES 
+Competition field, equipment, match procedures, Reset, mission scoring and result confirmation. 
+01. What are the table dimensions and field track material for this year’s competition? 
+Answer: The Organizer will use competition tables measuring 1.2 m × 1.2 m. These tables meet the dimensional and surface-flatness 
+requirements for the international competition. The official Synapse City field track measures 1.2192 m × 1.2192 m (4 ft × 4 ft) and 
+will be printed on matte-laminated automotive decal material. 
+This setup provides a flatter and more stable surface than placing additional Formex (foam board) or plywood sheets on top of the 
+tables. All teams will compete on field tracks produced to the same standardized specifications. 
+During installation, the two sides containing Storage Sites S1–S6 will be aligned with and fully supported by the tabletop. The other 
+two sides will extend slightly beyond the table edges. Teams are encouraged to familiarize themselves with the actual field setup 
+during testing and calibrate their sensors according to the lighting and surface conditions. 
+02. Will additional practice tracks be provided for teams? 
+Answer: NO. There will be no additional practice tracks or space to install extra tracks beyond those prepared by the Organizer. All 
+teams are required to use the designated tracks to ensure fairness. 
+Given the large number of participating teams and limited practice time, teams should prepare their programs and testing plans in 
+advance, prioritize essential tests, and follow the practice schedule and on-site coordination instructions. 
+03. Should teams remove the Bluetooth module before bringing the Leanbot into Quarantine? 
+Answer: YES. Teams are required to remove the Bluetooth module before presenting the Leanbot for Quarantine inspection. No 
+penalty applies when the module has already been removed. 
+Reminder: Bluetooth may be used for code uploading during the programming and preparation period. Teams are reminded to remove 
+the Bluetooth module before testing runs on the competition tracks and to confirm its removal before entering Quarantine. Once 
+Quarantine has been completed, code editing and uploading are not permitted. 
+04. May a team use a rubber band or hair tie as a temporary fix for a loose IR sensor component? 
+Answer: YES, as a temporary measure. A rubber band or hair tie may be used to secure a loose IR sensor component in the specific 
+situation described. However, using a Leanbot in proper working condition is recommended. 
+Teams are responsible for ensuring that the temporary fix does not alter the sensor's function or the robot's basic mechanical structure, 
+or introduce any additional capability. The robot and its configuration remain subject to the applicable pre-Quarantine equipment 
+inspection. 
+The Organizer may have a limited number of spare Leanbots available for temporary assistance in the event of an unexpected 
+technical failure. Robot substitution is permitted only during the allowed period before official competition runs begin. The Technical 
+Support Team may attempt inspection or repair, but successful repair cannot be guaranteed. 
+05. If a team requests a Reset but the 2-minute limit expires before the robot restarts, is another Try counted? 
+Answer: YES. Each Reset officially requested by the team and recorded by the Referee adds one Try, even if the robot has not 
+restarted or left the CRL again before time expires. 
+When the robot subsequently leaves the CRL following that Reset, no further Try is added for the same attempt. The 2-minute timer 
+continues running throughout the Reset and restart preparation. 
+AIROC INTERNATIONAL 2026  |  SYNAPSE CITY  •  REGULAR CATEGORY  |  airoc.space 
+
+--- PAGE 2 ---
+ 
+06. Are mission points earned before a Reset retained? 
+Answer: NO. Upon Reset, all participating Leanbots and Field Models are required to be returned to their initial positions in 
+accordance with the Reset procedure. Mission results from the previous attempt are not retained. 
+The Referee scores the final resting positions of the robots and Field Models when time expires or the team calls STOP. A mission 
+that has not been completed again earns no mission points; an applicable CRL bonus may still be awarded if the robot meets the 
+conditions. 
+07. Can a stationary or malfunctioning robot still earn the 40-point CRL bonus? 
+Answer: YES. At the end of the run, each robot earns 40 bonus points if both wheels are completely within the valid CRL area, 
+excluding the black boundary line, even if the robot has never moved or has experienced a technical issue. 
+A team using two Leanbots may receive up to 80 CRL bonus points if both robots meet the requirements. 
+08. Does a Neutralizer Unit stacked on top of a Pollution Block score Neutralization points? 
+Answer: NO, if the Neutralizer Unit does not directly touch the surface of the corresponding Containment Area. Neutralization 
+requires all three conditions: (1) the Pollution Block has been successfully contained; (2) at least part of the Neutralizer Unit directly 
+touches the surface of the same Containment Area; and (3) the two blocks have matching colors. 
+If the Neutralizer Unit rests only on top of the Pollution Block without touching the scoring-area surface, Neutralization is invalid 
+even if the colors match. A valid Neutralization pair scores 160 points instead of the 45 Containment points for that Pollution Block; 
+the scores are not cumulative. 
+ 
+Illustration: The Neutralizer Unit does not directly touch the surface of the Containment Area. 
+9. How are scores confirmed by the Team Leader, and when are appeals no longer accepted? 
+Answer: The TEAM LEADER is required to review, verify and confirm all recorded scores before the Referee submits the final 
+result. After the Team Leader signs to confirm the result and leaves the competition/scoring area, the team may no longer submit a 
+protest or request a score review. 
+ 
+AIROC INTERNATIONAL 2026  |  SYNAPSE CITY  •  REGULAR CATEGORY  |  airoc.space 
+
+--- PAGE 3 ---
+ 
+PART II. ADDITIONAL CLARIFICATIONS – INNOVATOR & MASTER 
+IoT configuration, color sensing and the operation of up to two Leanbots. 
+10. Is IoT use mandatory? May teams remove an unused IoT module and accessories? 
+Answer: IoT use is optional and is not required as a competition strategy. No additional points are awarded simply for using IoT. 
+Scores are based on the missions successfully completed. 
+Teams may remove an unused IoT module and accessories, including motion sensors, OLED displays, temperature sensors and heart-
+rate sensors. Removing unnecessary accessories is recommended. 
+Any permitted removal or configuration change is to be completed before Quarantine. Teams are responsible for safeguarding all 
+removed modules and accessories. These permissions do not extend to unauthorized changes to the robot's basic mechanical structure 
+or other hardware modifications outside the permitted scope. 
+11. May a participant hover a hand or hold a sheet of paper above a block to shade it during color scanning, 
+without touching the block? 
+Answer: YES. Participants may hover a hand or hold a sheet of paper, such as an A4 sheet, above a block to shield the color sensor 
+from strong external light while the Leanbot scans the block. 
+Conditions: Neither the participant's hand nor the paper is permitted to touch the Leanbot or any Field Model. The paper may only be 
+used to block external light and cannot be used to move, reposition, or physically interfere with the robot or blocks. Color scanning 
+and sensor data processing are required to remain fully autonomous, using Leanbot's pre-programmed code. 
+12. Can two Leanbots be activated at different times during the official run? 
+Answer: YES. Simultaneous activation is not required. Teams may activate the two Leanbots at different times during the 2-minute 
+official run. The first touch solely to activate a robot that has not yet started is permitted and does not constitute a Reset. Moving or 
+repositioning the robot during activation is not permitted. Any other unauthorized intervention is subject to the Reset procedure. 
+13. What options are available if one robot fails while the other is still operating? 
+Answer: The team may choose one of three options; the competition timer continues running: 
+●​
+RESET - Return both Leanbots and all Field Models to their initial positions and restart the entire task. 
+●​
+STOP - End the run and proceed to scoring based on the final positions of the robots and Field Models. 
+●​
+CONTINUE - Allow the remaining robot to continue its missions within the remaining time. Participants may touch the faulty 
+robot only to switch it off and leave it in place. Touching the other robot or any Field Model is not permitted. Any other 
+unauthorized intervention requires a Reset. 
+14. After the second random color announcement, may a Master team manually send the color information via 
+IoT before the start signal? 
+Answer: NO. Once Quarantine has been completed, teams are not permitted to edit or upload code, or manually send data or 
+commands to the Leanbot, including IoT messages containing the newly announced color information. 
+The Leanbot is required to operate autonomously under its pre-programmed code. The simultaneous announcement of colors to all 
+teams does not permit manual transmission of that information to their robots. 
+Reminder: As clarified in Question 03, the Bluetooth module is required to be removed before the Leanbot enters Quarantine. 
+AIROC INTERNATIONAL 2026  |  SYNAPSE CITY  •  REGULAR CATEGORY  |  airoc.space 
