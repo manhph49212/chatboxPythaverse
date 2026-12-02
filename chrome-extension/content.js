@@ -592,11 +592,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.2 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.3 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.2</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.3</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -675,6 +675,8 @@
     let toastTimer = null;
     const syncedMessageIds = new Set();
     const processedOutboxIds = new Set();
+    const seenSidebarPreviews = new Map();
+    let sidebarInitialized = false;
     let autoSyncEnabled = true;
 
     function showLocalToast(msg) {
@@ -689,10 +691,152 @@
       const resp = await sendRuntimeMessage({ type: 'GET_SETTINGS' });
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
-        fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.2 · Auto' : '🤖 AIROC v1.2';
+        fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.3 · Auto' : '🤖 AIROC v1.3';
         syncStatusText.textContent = autoSyncEnabled
           ? '🟢 Tự động đẩy tin về Dashboard'
           : '⏸️ Đang tắt tự động đồng bộ';
+      }
+    }
+
+    function collectSidebarRows() {
+      const candidates = Array.from(
+        document.querySelectorAll(
+          '[role="listitem"], [role="row"], [role="option"], a[href*="selected_item_id"], a[href*="/t/"]',
+        ),
+      );
+
+      const rows = [];
+      for (const el of candidates) {
+        if (host.contains(el)) continue;
+        if (!isVisible(el)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.left > window.innerWidth * 0.34) continue;
+        if (rect.top < 56 || rect.width < 160 || rect.height < 42 || rect.height > 150) continue;
+        // Skip wrapper nodes that contain another row candidate
+        const nested = el.querySelector('[role="listitem"], [role="row"], [role="option"]');
+        if (nested && nested !== el) continue;
+        rows.push(el);
+      }
+      return rows;
+    }
+
+    function parseSidebarRow(row) {
+      const rawLines = (row.innerText || '')
+        .split('\n')
+        .map((l) => cleanMessageText(l))
+        .filter((l) => l.length >= 2);
+
+      const filtered = rawLines.filter(
+        (l) =>
+          !/^(\d{1,2}:\d{2}(\s?(AM|PM))?|\d+\s?(phút|giờ|ngày|tuần|m|h|d|w)|^\d{1,3}$|Messenger|Instagram|WhatsApp|Facebook|Hôm qua|Yesterday)$/i.test(
+            l,
+          ),
+      );
+      if (filtered.length < 2) return null;
+
+      const displayName = filtered[0].slice(0, 80);
+      const previewText = filtered.slice(1).find((l) => l !== displayName) || '';
+      if (!displayName || !previewText || previewText.length < 2) return null;
+      if (/^(Bạn:|You:|Bạn đã gửi|You sent|Đã gửi|Sent|Bạn đã trả lời|You replied)/i.test(previewText)) {
+        return null;
+      }
+
+      const linkEl = row.matches('a[href]') ? row : row.querySelector('a[href]');
+      let threadUrl = location.href;
+      let threadId = '';
+      if (linkEl && linkEl.getAttribute('href')) {
+        try {
+          const parsedUrl = new URL(linkEl.getAttribute('href'), location.origin);
+          threadUrl = parsedUrl.href;
+          threadId =
+            parsedUrl.searchParams.get('selected_item_id') ||
+            parsedUrl.searchParams.get('thread_id') ||
+            (parsedUrl.pathname.match(/\/t\/([^/]+)/)?.[1] ?? '');
+        } catch {
+          threadId = '';
+        }
+      }
+      if (!threadId) {
+        threadId = `${info.key}_${simpleHash(displayName)}`;
+      }
+
+      let isUnread = /unread|chưa đọc/i.test(row.getAttribute('aria-label') || '');
+      if (!isUnread) {
+        const textEls = row.querySelectorAll('span, div, strong, p');
+        for (const tEl of textEls) {
+          if (!isVisible(tEl)) continue;
+          const r = tEl.getBoundingClientRect();
+          if (r.width <= 14 && r.height <= 14) {
+            const bg = window.getComputedStyle(tEl).backgroundColor;
+            if (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent') {
+              isUnread = true;
+              break;
+            }
+          }
+          const txt = cleanMessageText(tEl.textContent || '');
+          if (txt && txt === previewText) {
+            const fw = Number.parseInt(window.getComputedStyle(tEl).fontWeight || '400', 10);
+            if (fw >= 600) {
+              isUnread = true;
+              break;
+            }
+          }
+        }
+      }
+
+      return { row, displayName, previewText, threadId, threadUrl, isUnread };
+    }
+
+    async function scanInboxSidebar() {
+      const rows = collectSidebarRows();
+      if (rows.length === 0) return;
+
+      const toSync = [];
+      for (const row of rows) {
+        const parsed = parseSidebarRow(row);
+        if (!parsed) continue;
+        const prev = seenSidebarPreviews.get(parsed.threadId);
+        seenSidebarPreviews.set(parsed.threadId, parsed.previewText);
+
+        const shouldPush = !sidebarInitialized
+          ? parsed.isUnread
+          : prev === undefined || prev !== parsed.previewText || parsed.isUnread;
+
+        if (!shouldPush) continue;
+        const extId = `ext_sb_${info.key}_${parsed.threadId}_${simpleHash(parsed.previewText)}`;
+        if (syncedMessageIds.has(extId)) continue;
+
+        toSync.push({
+          ...parsed,
+          externalMessageId: extId,
+        });
+      }
+
+      sidebarInitialized = true;
+      for (const item of toSync) {
+        const res = await sendRuntimeMessage({
+          type: 'BRIDGE_SYNC_INCOMING',
+          payload: {
+            platform: info.key,
+            threadId: item.threadId,
+            displayName: item.displayName,
+            threadUrl: item.threadUrl,
+            messages: [
+              {
+                externalMessageId: item.externalMessageId,
+                role: 'parent',
+                text: item.previewText,
+              },
+            ],
+            immediate: true,
+          },
+        });
+        if (res.ok) {
+          syncedMessageIds.add(item.externalMessageId);
+          if (res.data?.ingestedCount > 0) {
+            syncStatusText.textContent = `🟢 Đã đẩy tin mới từ ${item.displayName}`;
+          }
+        }
       }
     }
 
@@ -907,20 +1051,38 @@
         return false;
       }
 
-      const ctx = extractChatContext(host);
-      const matchesThread =
+      let ctx = extractChatContext(host);
+      let matchesThread =
         ctx.threadId === item.externalUserId ||
         (item.displayName && ctx.displayName && ctx.displayName.toLowerCase() === item.displayName.toLowerCase());
 
+      let targetRow = null;
       if (!matchesThread) {
-        sendResponse({ handled: false });
-        return false;
+        const rows = collectSidebarRows();
+        targetRow =
+          rows.find((r) => {
+            const parsed = parseSidebarRow(r);
+            if (!parsed) return false;
+            return (
+              parsed.threadId === item.externalUserId ||
+              (item.displayName && parsed.displayName.toLowerCase() === item.displayName.toLowerCase())
+            );
+          }) || null;
+        if (!targetRow) {
+          sendResponse({ handled: false });
+          return false;
+        }
       }
 
       processedOutboxIds.add(item.id);
       sendResponse({ handled: true });
 
       (async () => {
+        if (targetRow) {
+          targetRow.click();
+          await new Promise((r) => setTimeout(r, 900));
+          ctx = extractChatContext(host);
+        }
         const composer = findActiveComposer(host);
         if (!composer) {
           await navigator.clipboard.writeText(item.text).catch(() => {});
@@ -982,12 +1144,17 @@
     let syncDebounce = null;
     let lastObservedUrl = location.href;
 
+    async function runAllAutoSync() {
+      await syncActiveThread(false);
+      await scanInboxSidebar();
+    }
+
     function scheduleAutoSync() {
       if (!autoSyncEnabled) return;
       if (syncDebounce) clearTimeout(syncDebounce);
       syncDebounce = setTimeout(() => {
-        void syncActiveThread(false);
-      }, 1500);
+        void runAllAutoSync();
+      }, 1200);
     }
 
     const observer = new MutationObserver(() => {
@@ -1004,9 +1171,9 @@
         lastObservedUrl = location.href;
         scheduleAutoSync();
       } else if (autoSyncEnabled) {
-        void syncActiveThread(false);
+        void runAllAutoSync();
       }
-    }, 3500);
+    }, 2500);
 
     setInterval(() => {
       void sendHeartbeat();
@@ -1015,7 +1182,7 @@
     void refreshExtensionSettings().then(() => {
       void sendHeartbeat();
       if (autoSyncEnabled) {
-        setTimeout(() => void syncActiveThread(false), 1800);
+        setTimeout(() => void runAllAutoSync(), 1500);
       }
     });
   }

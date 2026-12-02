@@ -26,4 +26,4 @@ services:
       - key: BRIDGE_API_KEY
         generateValue: true
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: "https://pythaverse-airoc-chatbox.onrender.com"

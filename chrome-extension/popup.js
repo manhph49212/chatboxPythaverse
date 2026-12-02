@@ -67,7 +67,7 @@ autoSyncCb.addEventListener('change', () => void saveSettings());
 autoSendCb.addEventListener('change', () => void saveSettings());
 
 openDashboardBtn.addEventListener('click', () => {
-  const val = urlInput.value.trim().replace(/\/+$/, '') || 'http://localhost:3000';
+  const val = urlInput.value.trim().replace(/\/+$/, '') || 'https://pythaverse-airoc-chatbox.onrender.com';
   chrome.tabs.create({ url: val });
 });
 

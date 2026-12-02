@@ -284,7 +284,7 @@ export const repository = {
               (SELECT COUNT(*) FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending') AS pending_draft_count
        FROM conversations c
        ${whereSql}
-       ORDER BY pending_draft_count DESC, c.updated_at DESC, c.id DESC`,
+       ORDER BY (CASE WHEN pending_draft_count > 0 THEN 1 ELSE 0 END) DESC, c.updated_at DESC, c.id DESC`,
       params,
     );
     return rows.map(mapConversation);

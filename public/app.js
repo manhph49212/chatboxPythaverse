@@ -13,6 +13,7 @@ const state = {
   currentUser: null,
   sse: null,
   pollStarted: false,
+  lastPendingCount: null,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -150,6 +151,24 @@ function renderChannelPills(channels) {
     .join('');
 }
 
+function updatePendingIndicators(stats) {
+  const pending = Number(stats?.pendingDrafts ?? 0);
+  $('#stat-pending').textContent = String(pending);
+  $('#stat-sent').textContent = String(stats?.sentToday ?? 0);
+  if (stats?.faqCount !== undefined) {
+    $('#stat-faqs').textContent = String(stats.faqCount);
+  }
+  document.title =
+    pending > 0
+      ? `(${pending}) Chờ duyệt — Pythaverse AIROC`
+      : 'Pythaverse AIROC 2026 — Hộp thư Duyệt Chatbox';
+
+  if (state.lastPendingCount !== null && pending > state.lastPendingCount) {
+    showToast('📩 Có tin nhắn phụ huynh mới chờ duyệt!', 'info');
+  }
+  state.lastPendingCount = pending;
+}
+
 async function loadStatus() {
   const data = await api('/api/status');
   state.appStatus = data;
@@ -163,10 +182,7 @@ async function loadStatus() {
     aiPill.textContent = '🧪 Local Demo Mode (chưa có GEMINI_API_KEY)';
   }
 
-  $('#stat-pending').textContent = String(data.stats.pendingDrafts ?? 0);
-  $('#stat-sent').textContent = String(data.stats.sentToday ?? 0);
-  $('#stat-faqs').textContent = String(data.stats.faqCount ?? 0);
-
+  updatePendingIndicators(data.stats);
   renderChannelPills(data.channels);
 }
 
@@ -178,8 +194,7 @@ async function loadConversations() {
 
   const data = await api(`/api/conversations?${params.toString()}`);
   state.conversations = data.conversations || [];
-  $('#stat-pending').textContent = String(data.stats?.pendingDrafts ?? 0);
-  $('#stat-sent').textContent = String(data.stats?.sentToday ?? 0);
+  updatePendingIndicators(data.stats);
   renderConversationList();
 
   if (!state.selectedConvId && state.conversations.length > 0) {
@@ -1025,7 +1040,7 @@ async function startAuthorizedSession() {
 
   if (!state.pollStarted) {
     state.pollStarted = true;
-    // Safety background sync every 4s + renew active claim every 25s
+    // Safety background sync every 3s + renew active claim every ~24s
     let tick = 0;
     setInterval(async () => {
       if (state.authEnabled && !state.currentUser) return;
@@ -1042,13 +1057,13 @@ async function startAuthorizedSession() {
         ) {
           await selectConversation(nextSelected.id, true);
         }
-        if (state.selectedConvId && tick % 6 === 0) {
+        if (state.selectedConvId && tick % 8 === 0) {
           void api(`/api/conversations/${state.selectedConvId}/claim`, { method: 'POST', body: '{}' }).catch(() => {});
         }
       } catch {
         // ignore transient poll errors
       }
-    }, 4000);
+    }, 3000);
   }
 }
 

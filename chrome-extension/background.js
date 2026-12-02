@@ -1,5 +1,5 @@
 const DEFAULT_SETTINGS = {
-  serverUrl: 'http://localhost:3000',
+  serverUrl: 'https://pythaverse-airoc-chatbox.onrender.com',
   bridgeApiKey: '',
   autoSyncEnabled: true,
   autoSendApproved: true,
@@ -118,10 +118,27 @@ async function pollAndDeliverOutbox() {
 }
 
 function ensureOutboxPolling() {
-  if (outboxPollTimer) return;
-  outboxPollTimer = setInterval(() => {
-    void pollAndDeliverOutbox();
-  }, 2500);
+  if (!outboxPollTimer) {
+    outboxPollTimer = setInterval(() => {
+      void pollAndDeliverOutbox();
+    }, 2500);
+  }
+  if (chrome.alarms) {
+    chrome.alarms.get('airoc_outbox_poll', (existing) => {
+      if (!existing) {
+        chrome.alarms.create('airoc_outbox_poll', { periodInMinutes: 0.5 });
+      }
+    });
+  }
+}
+
+if (chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === 'airoc_outbox_poll') {
+      ensureOutboxPolling();
+      void pollAndDeliverOutbox();
+    }
+  });
 }
 
 ensureOutboxPolling();
