@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { config } from '../src/config.js';
 import {
   closeDatabase,
@@ -951,6 +952,196 @@ async function run() {
         headers: { Cookie: sessionCookie },
       });
       assert.equal(getDeletedConv.status, 404);
+
+      // 15. Dynamic Web Knowledge Documents (DOCX ZIP parser + AI auto-update + toggle/delete), Manual Reply Media & Image Auto-Heal
+      const buildMinimalDocxDataUrl = (paragraphText: string): string => {
+        const xml = `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${paragraphText}</w:t></w:r></w:p></w:body></w:document>`;
+        const nameBuf = Buffer.from('word/document.xml', 'utf8');
+        const uncomp = Buffer.from(xml, 'utf8');
+        const comp = zlib.deflateRawSync(uncomp);
+
+        const localHeader = Buffer.alloc(30 + nameBuf.length);
+        localHeader.writeUInt32LE(0x04034b50, 0);
+        localHeader.writeUInt16LE(20, 4);
+        localHeader.writeUInt16LE(8, 10 - 2); // compression method at offset 8
+        localHeader.writeUInt32LE(comp.length, 18);
+        localHeader.writeUInt32LE(uncomp.length, 22);
+        localHeader.writeUInt16LE(nameBuf.length, 26);
+        nameBuf.copy(localHeader, 30);
+
+        const cdOffset = localHeader.length + comp.length;
+        const cdHeader = Buffer.alloc(46 + nameBuf.length);
+        cdHeader.writeUInt32LE(0x02014b50, 0);
+        cdHeader.writeUInt16LE(20, 4);
+        cdHeader.writeUInt16LE(20, 6);
+        cdHeader.writeUInt16LE(8, 10);
+        cdHeader.writeUInt32LE(comp.length, 20);
+        cdHeader.writeUInt32LE(uncomp.length, 24);
+        cdHeader.writeUInt16LE(nameBuf.length, 28);
+        cdHeader.writeUInt32LE(0, 42);
+        nameBuf.copy(cdHeader, 46);
+
+        const eocd = Buffer.alloc(22);
+        eocd.writeUInt32LE(0x06054b50, 0);
+        eocd.writeUInt16LE(1, 8);
+        eocd.writeUInt16LE(1, 10);
+        eocd.writeUInt32LE(cdHeader.length, 12);
+        eocd.writeUInt32LE(cdOffset, 16);
+
+        const zipBuf = Buffer.concat([localHeader, comp, cdHeader, eocd]);
+        return `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${zipBuf.toString('base64')}`;
+      };
+
+      const docxDataUrl = buildMinimalDocxDataUrl(
+        'Vòng Quốc gia Việt Nam AIROC 2026 mở đăng ký đến 20/12/2026 tại Trung tâm Đổi mới sáng tạo Hà Nội, lệ phí 850.000 VNĐ mỗi đội.',
+      );
+
+      const uploadDocRes = await fetch(`${baseUrl}/api/knowledge/docs`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          title: 'Thông báo Vòng Quốc gia Việt Nam AIROC 2026',
+          category: 'Lịch trình & Lệ phí',
+          priority: 200,
+          fileName: 'lich-thi-vn.docx',
+          fileDataUrl: docxDataUrl,
+        }),
+      });
+      assert.equal(uploadDocRes.status, 201);
+      const uploadDocJson = (await uploadDocRes.json()) as {
+        ok: boolean;
+        doc: { id: number; content: string; isActive: boolean };
+      };
+      assert.equal(uploadDocJson.ok, true);
+      assert.ok(uploadDocJson.doc.content.includes('850.000 VNĐ'), 'DOCX parser must extract Vietnamese text');
+
+      // Send parent question asking about the newly uploaded info -> AI/fallback must use it automatically
+      const dynAskRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'dyn_doc_test_1',
+          displayName: 'Chị Lan Động',
+          syncMode: 'thread_snapshot',
+          isNearBottom: true,
+          messages: [
+            {
+              externalMessageId: 'ext_dyn_doc_q1',
+              role: 'parent',
+              text: 'Cho hỏi lệ phí và địa điểm Vòng Quốc gia Việt Nam AIROC 2026 ạ?',
+            },
+          ],
+        }),
+      });
+      assert.equal(dynAskRes.status, 200);
+      const dynAskJson = (await dynAskRes.json()) as {
+        conversationId: number;
+        draft?: { draftText: string; citations: Array<{ source: string }> };
+      };
+      assert.ok(
+        dynAskJson.draft?.draftText.includes('850.000') && dynAskJson.draft?.draftText.includes('20/12/2026'),
+        'AI/fallback draft must automatically incorporate uploaded web knowledge document',
+      );
+
+      // Toggle document inactive & delete cleanly
+      const toggleDocRes = await fetch(`${baseUrl}/api/knowledge/docs/${uploadDocJson.doc.id}`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ isActive: false }),
+      });
+      assert.equal(toggleDocRes.status, 200);
+      const toggleDocJson = (await toggleDocRes.json()) as { doc: { isActive: boolean } };
+      assert.equal(toggleDocJson.doc.isActive, false);
+
+      const delDocRes = await fetch(`${baseUrl}/api/knowledge/docs/${uploadDocJson.doc.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(delDocRes.status, 200);
+
+      // Manual reply with media attachment from Media Library
+      const manualMediaAssetRes = await fetch(`${baseUrl}/api/media`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Ảnh hướng dẫn đấu dây thủ công',
+          category: 'Robot Leanbot',
+          dataUrl: tinyPngDataUrl,
+        }),
+      });
+      assert.equal(manualMediaAssetRes.status, 201);
+      const manualMediaAsset = (await manualMediaAssetRes.json()) as { asset: { id: number } };
+
+      const manualReplyRes = await fetch(`${baseUrl}/api/conversations/${dynAskJson.conversationId}/manual-reply`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          text: 'Em gửi anh/chị ảnh hướng dẫn nhé!',
+          mediaIds: [manualMediaAsset.asset.id],
+        }),
+      });
+      assert.equal(manualReplyRes.status, 200);
+      const manualReplyJson = (await manualReplyRes.json()) as {
+        message: { metadata?: { mediaIds?: number[] } };
+      };
+      assert.deepEqual(manualReplyJson.message.metadata?.mediaIds, [manualMediaAsset.asset.id]);
+
+      // Auto-heal existing image-less message placeholder when snapshot re-sync arrives with imageDataUrl
+      const healSeedRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'heal_img_thread_1',
+          displayName: 'Anh Hải AutoHeal',
+          syncMode: 'thread_snapshot',
+          isNearBottom: true,
+          messages: [
+            {
+              externalMessageId: 'ext_img_messenger_heal_1',
+              role: 'parent',
+              text: '[Phụ huynh gửi hình ảnh]',
+            },
+          ],
+        }),
+      });
+      assert.equal(healSeedRes.status, 200);
+      const healSeedJson = (await healSeedRes.json()) as { conversationId: number };
+
+      const healFixRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'heal_img_thread_1',
+          displayName: 'Anh Hải AutoHeal',
+          syncMode: 'thread_snapshot',
+          isNearBottom: true,
+          messages: [
+            {
+              externalMessageId: 'ext_img_messenger_heal_1',
+              role: 'parent',
+              text: '[Phụ huynh gửi hình ảnh]',
+              imageDataUrl: tinyPngDataUrl,
+            },
+          ],
+        }),
+      });
+      assert.equal(healFixRes.status, 200);
+
+      const healedConv = (await (
+        await fetch(`${baseUrl}/api/conversations/${healSeedJson.conversationId}`, {
+          headers: { Cookie: sessionCookie },
+        })
+      ).json()) as {
+        messages: Array<{ metadata?: { images?: Array<{ url: string }> } }>;
+      };
+      const healedUrl = healedConv.messages[0]?.metadata?.images?.[0]?.url;
+      assert.ok(healedUrl?.startsWith('/api/messages/'), 'Image auto-heal must attach image URL to existing placeholder message');
+      const servedHealed = await fetch(`${baseUrl}${healedUrl}`, { headers: { Cookie: sessionCookie } });
+      assert.equal(servedHealed.status, 200);
+      assert.equal(servedHealed.headers.get('content-type'), 'image/png');
 
       (config as { bridgeApiKey: string }).bridgeApiKey = prevBridgeKey;
     } finally {

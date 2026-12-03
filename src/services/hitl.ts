@@ -82,13 +82,23 @@ export async function handleIncomingMessage(
       );
     }
 
+    const echoImages = Array.isArray(msg.images)
+      ? msg.images
+          .filter((img) => img && typeof img.mimeType === 'string' && typeof img.dataBase64 === 'string' && img.dataBase64.length > 0)
+          .slice(0, 3)
+      : [];
+    const echoMeta: Record<string, unknown> = { echoMetadata: msg.echoMetadata ?? null };
+    if (echoImages.length > 0) {
+      echoMeta.images = echoImages;
+    }
+
     const savedMsg = await repository.insertMessage({
       conversationId: conversation.id,
       direction: 'outbound',
       senderType: 'human_native',
-      text: msg.text,
+      text: msg.text.trim() || (echoImages.length > 0 ? '[Nhân sự gửi hình ảnh]' : ''),
       externalMessageId: msg.externalMessageId,
-      metadata: { echoMetadata: msg.echoMetadata ?? null },
+      metadata: echoMeta,
       createdAt: timestampIso,
       skipConversationTouch: isHistorical,
     });
@@ -214,13 +224,14 @@ export async function generateDraftForConversation(
   }
 
   const latestBefore = await repository.getLatestInboundMessage(conversationId);
-  const [messages, faqs, mediaAssets] = await Promise.all([
+  const [messages, faqs, mediaAssets, dynamicDocs] = await Promise.all([
     repository.listMessages(conversationId, 20),
     repository.listFaqs(),
     repository.listMediaAssets(),
+    repository.listKnowledgeDocuments({ activeOnly: true }),
   ]);
 
-  const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction, mediaAssets);
+  const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction, mediaAssets, dynamicDocs);
 
   // Race-condition guard: if parent sent a newer message while AI was generating, mark this draft outdated
   const latestAfter = await repository.getLatestInboundMessage(conversationId);
@@ -422,14 +433,22 @@ export async function sendManualReply(
   conversationId: number,
   text: string,
   reviewerName?: string,
+  mediaIds: number[] = [],
 ): Promise<{ message: MessageRecord }> {
   const conv = await repository.getConversationById(conversationId);
   if (!conv) {
     throw new HttpError(404, `Không tìm thấy hội thoại #${conversationId}`);
   }
-  const cleanText = text.trim();
+  const cleanMediaIds = Array.isArray(mediaIds)
+    ? Array.from(new Set(mediaIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0))).slice(0, 3)
+    : [];
+  const selectedMedia =
+    cleanMediaIds.length > 0 ? await repository.getMediaAssetsByIds(cleanMediaIds) : [];
+  const validMediaIds = selectedMedia.map((m) => m.id);
+
+  const cleanText = text.trim() || (validMediaIds.length > 0 ? '[Nhân sự gửi hình ảnh]' : '');
   if (!cleanText) {
-    throw new HttpError(400, 'Nội dung tin nhắn không được để trống.');
+    throw new HttpError(400, 'Nội dung tin nhắn hoặc ảnh đính kèm không được để trống.');
   }
 
   check24HourWindow(conv);
@@ -447,6 +466,9 @@ export async function sendManualReply(
     reviewerName: reviewerName?.trim() || 'Pythaverse Staff',
     simulatedChannel: conv.simulatedChannel,
   };
+  if (validMediaIds.length > 0) {
+    manualMetadata.mediaIds = validMediaIds;
+  }
 
   let outboxItem: BridgeOutboxItem | undefined;
   if (conv.channel === 'extension') {
@@ -458,6 +480,7 @@ export async function sendManualReply(
       displayName: conv.displayName,
       threadUrl: conv.threadUrl,
       text: cleanText,
+      mediaIds: validMediaIds,
     });
     manualMetadata.outboxId = outboxItem.id;
     manualMetadata.deliveryStatus = outboxItem.status;

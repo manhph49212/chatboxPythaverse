@@ -445,9 +445,36 @@
       if (foundTexts.length >= 2) break;
     }
 
-    // Also capture chat images sent inside the conversation column
+    // Also capture chat images (both parent & staff, <img> and background-image) inside the conversation column
     const foundImages = [];
     const seenImgSrcs = new Set();
+
+    const pushCapturedImage = (rect, src, imgEl) => {
+      if (!src || src.startsWith('chrome-extension://') || src.startsWith('data:image/svg')) return;
+      if (src.includes('emoji') || src.includes('/images/emoji')) return;
+      if (seenImgSrcs.has(src)) return;
+      seenImgSrcs.add(src);
+
+      const relCenter = (rect.left + rect.width / 2 - colLeft) / colWidth;
+      const role = relCenter > 0.56 ? 'staff' : 'parent';
+      const stableSrcKey = src.startsWith('data:')
+        ? src.slice(0, 96)
+        : src.split('?')[0].slice(-64);
+      const idPrefix =
+        role === 'staff'
+          ? `ext_img_${identity.platformKey}_${identity.threadId}_staff`
+          : `ext_img_${identity.platformKey}_${identity.threadId}`;
+      const externalMessageId = `${idPrefix}_${simpleHash(stableSrcKey)}`;
+      foundImages.push({
+        role,
+        text: role === 'staff' ? '[Nhân sự gửi hình ảnh]' : '[Phụ huynh gửi hình ảnh]',
+        imageUrl: src,
+        _imgEl: imgEl || null,
+        externalMessageId,
+        top: rect.top,
+      });
+    };
+
     const imgNodes = Array.from(scanRoot.querySelectorAll('img'));
     for (const img of imgNodes) {
       if (shadowHost && shadowHost.contains(img)) continue;
@@ -455,7 +482,7 @@
       if (img.closest('nav, header, [role="navigation"]')) continue;
 
       const rect = img.getBoundingClientRect();
-      if (rect.width < 60 || rect.height < 60) continue;
+      if (rect.width < 44 || rect.height < 44) continue;
       if (rect.left < colLeft || rect.right > colRight) continue;
       if (rect.top < colTop || rect.bottom > colBottom) continue;
 
@@ -466,27 +493,26 @@
       }
 
       const src = img.currentSrc || img.src || '';
-      if (!src || src.startsWith('chrome-extension://') || src.includes('emoji') || seenImgSrcs.has(src)) {
-        continue;
-      }
-      seenImgSrcs.add(src);
-
-      const relCenter = (rect.left + rect.width / 2 - colLeft) / colWidth;
-      const role = relCenter > 0.56 ? 'staff' : 'parent';
-      if (role !== 'parent') continue;
-
-      const stableSrcKey = src.split('?')[0].slice(-64);
-      const externalMessageId = `ext_img_${identity.platformKey}_${identity.threadId}_${simpleHash(stableSrcKey)}`;
-      foundImages.push({
-        role: 'parent',
-        text: '[Phụ huynh gửi hình ảnh]',
-        imageUrl: src,
-        externalMessageId,
-        top: rect.top,
-      });
+      pushCapturedImage(rect, src, img);
     }
 
-    const sortedCombined = [...foundTexts, ...foundImages.slice(-3)]
+    const bgNodes = Array.from(scanRoot.querySelectorAll('div[style*="background-image"], a[style*="background-image"]'));
+    for (const node of bgNodes) {
+      if (shadowHost && shadowHost.contains(node)) continue;
+      if (!isVisible(node)) continue;
+      if (node.closest('nav, header, [role="navigation"]')) continue;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 72 || rect.height < 72) continue;
+      if (rect.left < colLeft || rect.right > colRight) continue;
+      if (rect.top < colTop || rect.bottom > colBottom) continue;
+      const bg = window.getComputedStyle(node).backgroundImage || '';
+      const m = bg.match(/url\(["']?([^"')]+)["']?\)/i);
+      if (m && m[1]) {
+        pushCapturedImage(rect, m[1], null);
+      }
+    }
+
+    const sortedCombined = [...foundTexts, ...foundImages.slice(-4)]
       .sort((a, b) => a.top - b.top)
       .slice(-15);
 
@@ -884,11 +910,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.7 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.8 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.7</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.8</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -986,13 +1012,13 @@
     function setConnectionState(ok, errorMsg = '') {
       lastConnectionOk = ok;
       if (!ok) {
-        fabBtn.textContent = '🤖 AIROC v1.7 · ⚠️ Lỗi nối';
+        fabBtn.textContent = '🤖 AIROC v1.8 · ⚠️ Lỗi nối';
         fabBtn.style.background = 'linear-gradient(135deg, #dc2626, #ea580c)';
         syncStatusText.textContent = `🔴 ${errorMsg || 'Chưa nối được Dashboard'}`;
         return;
       }
       fabBtn.style.background = '';
-      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.7 · Auto' : '🤖 AIROC v1.7';
+      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.8 · Auto' : '🤖 AIROC v1.8';
       if (syncStatusText.textContent.startsWith('🔴')) {
         syncStatusText.textContent = autoSyncEnabled
           ? '🟢 Tự động đẩy tin về Dashboard'
@@ -1005,7 +1031,7 @@
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
         if (lastConnectionOk) {
-          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.7 · Auto' : '🤖 AIROC v1.7';
+          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.8 · Auto' : '🤖 AIROC v1.8';
           syncStatusText.textContent = autoSyncEnabled
             ? '🟢 Tự động đẩy tin về Dashboard'
             : '⏸️ Đang tắt tự động đồng bộ';
@@ -1193,19 +1219,108 @@
       return { pushed, error: lastError };
     }
 
+    const imageDataUrlCacheInPage = new Map();
+
+    function drawImageToJpegDataUrl(img, maxDim = 1200, quality = 0.8) {
+      const natW = img.naturalWidth || img.width || 0;
+      const natH = img.naturalHeight || img.height || 0;
+      if (natW < 30 || natH < 30) return null;
+      const scale = Math.min(1, maxDim / Math.max(natW, natH));
+      const w = Math.max(1, Math.round(natW * scale));
+      const h = Math.max(1, Math.round(natH * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx2d = canvas.getContext('2d');
+      if (!ctx2d) return null;
+      ctx2d.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      return dataUrl && dataUrl.length < 2_200_000 ? dataUrl : null;
+    }
+
+    async function compressImageElementOrUrlInPage(imgEl, src) {
+      if (!src || typeof src !== 'string') return null;
+      if (src.startsWith('data:image/')) return src;
+      if (imageDataUrlCacheInPage.has(src)) return imageDataUrlCacheInPage.get(src);
+
+      let result = null;
+      try {
+        const res = await fetch(src, { credentials: 'include' });
+        if (res.ok) {
+          const blob = await res.blob();
+          if (blob.size > 0 && blob.size <= 8_000_000) {
+            const objUrl = URL.createObjectURL(blob);
+            try {
+              const tmpImg = await new Promise((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => resolve(im);
+                im.onerror = reject;
+                im.src = objUrl;
+              });
+              result = drawImageToJpegDataUrl(tmpImg);
+            } finally {
+              URL.revokeObjectURL(objUrl);
+            }
+          }
+        }
+      } catch {
+        // Cross-origin CDN blocked page fetch; try loaded element or background.js fallback
+      }
+
+      if (!result && imgEl && imgEl.complete && imgEl.naturalWidth >= 44) {
+        try {
+          result = drawImageToJpegDataUrl(imgEl);
+        } catch {
+          result = null;
+        }
+      }
+
+      if (result) {
+        if (imageDataUrlCacheInPage.size > 30) {
+          const first = imageDataUrlCacheInPage.keys().next().value;
+          if (first) imageDataUrlCacheInPage.delete(first);
+        }
+        imageDataUrlCacheInPage.set(src, result);
+      }
+      return result;
+    }
+
+    async function resolveContextMessagesImages(rawMessages) {
+      if (!Array.isArray(rawMessages)) return [];
+      const out = [];
+      for (const m of rawMessages) {
+        if (!m || typeof m !== 'object') continue;
+        const { _imgEl, ...rest } = m;
+        if (rest.imageUrl && !rest.imageDataUrl) {
+          const compressed = await compressImageElementOrUrlInPage(_imgEl, rest.imageUrl);
+          if (compressed) {
+            rest.imageDataUrl = compressed;
+            delete rest.imageUrl;
+          }
+        }
+        out.push(rest);
+      }
+      return out;
+    }
+
     async function syncActiveThread(forceReport = false) {
       const ctx = extractChatContext(host);
-      latestContextMessages = ctx.messages || [];
 
       if (!ctx.messages || ctx.messages.length === 0) {
+        latestContextMessages = [];
         return { ingested: 0, alreadySynced: false, empty: true, error: null };
       }
+
+      const preparedMessages = await resolveContextMessagesImages(ctx.messages);
+      latestContextMessages = preparedMessages;
 
       if (!ctx.isNearBottom && !forceReport) {
         return { ingested: 0, alreadySynced: true, empty: false, skippedScrolledUp: true, error: null };
       }
 
-      const snapshotKey = ctx.messages.map((m) => m.externalMessageId).join('|');
+      const snapshotKey = preparedMessages
+        .map((m) => `${m.externalMessageId}${m.imageDataUrl ? ':img' : ''}`)
+        .join('|');
       if (!forceReport && lastSentSnapshotByThread.get(ctx.threadId) === snapshotKey) {
         return { ingested: 0, alreadySynced: true, empty: false, error: null };
       }
@@ -1221,7 +1336,7 @@
           syncMode: 'thread_snapshot',
           isNearBottom: ctx.isNearBottom,
           forceResync: forceReport,
-          messages: ctx.messages,
+          messages: preparedMessages,
           immediate: true,
         },
       });
@@ -1229,7 +1344,7 @@
       if (res.ok) {
         setConnectionState(true);
         lastSentSnapshotByThread.set(ctx.threadId, snapshotKey);
-        for (const m of ctx.messages) {
+        for (const m of preparedMessages) {
           syncedMessageIds.add(m.externalMessageId);
         }
         const count = res.data?.ingestedCount ?? 0;
@@ -1269,7 +1384,7 @@
         return;
       }
       const ctx = extractChatContext(host);
-      latestContextMessages = ctx.messages || [];
+      latestContextMessages = (ctx.messages || []).map(({ _imgEl, ...rest }) => rest);
       if (ctx.questionText) {
         questionInput.value = ctx.questionText;
         showLocalToast(`Đã đọc ${ctx.messages.length} tin nhắn gần nhất trên ${ctx.platform}.`);
@@ -1327,6 +1442,8 @@
       draftBtn.textContent = '⏳ Đang soạn...';
 
       const ctx = extractChatContext(host);
+      const prepared = await resolveContextMessagesImages(ctx.messages || []);
+      latestContextMessages = prepared;
       const resp = await sendRuntimeMessage({
         type: 'GENERATE_DRAFT',
         payload: {
@@ -1335,7 +1452,7 @@
           displayName: ctx.displayName,
           threadUrl: ctx.threadUrl,
           parentProfile: ctx.parentProfile,
-          messages: latestContextMessages,
+          messages: prepared,
           questionText: q,
           instruction: instructionInput.value.trim(),
         },

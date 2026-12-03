@@ -9,6 +9,8 @@ import type {
   ConversationRecord,
   DraftRecord,
   DraftStatus,
+  IncomingImagePayload,
+  KnowledgeDocumentRecord,
   MediaAssetRecord,
   MediaAssetWithData,
   MessageDirection,
@@ -199,6 +201,23 @@ function mapFaq(row: Record<string, unknown>): ApprovedFaqRecord {
         : null,
     createdBy: row.created_by ? String(row.created_by) : null,
     createdAt: String(row.created_at),
+  };
+}
+
+function mapKnowledgeDocument(row: Record<string, unknown>): KnowledgeDocumentRecord {
+  const content = String(row.content ?? '');
+  return {
+    id: Number(row.id),
+    title: String(row.title),
+    category: String(row.category ?? 'Cập nhật mới nhất'),
+    sourceFilename: row.source_filename ? String(row.source_filename) : null,
+    content,
+    charCount: content.length,
+    priority: Number(row.priority ?? 100),
+    isActive: Boolean(Number(row.is_active ?? 1)),
+    createdBy: row.created_by ? String(row.created_by) : null,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
   };
 }
 
@@ -661,9 +680,10 @@ export const repository = {
     totalConversations: number;
     faqCount: number;
     mediaCount: number;
+    knowledgeDocCount: number;
   }> {
     const todayPrefix = new Date().toISOString().slice(0, 10);
-    const [pendingRow, sentRow, convRow, faqRow, mediaRow] = await Promise.all([
+    const [pendingRow, sentRow, convRow, faqRow, mediaRow, docRow] = await Promise.all([
       dbQueryOne(`SELECT COUNT(*) AS cnt FROM drafts WHERE status = 'pending'`),
       dbQueryOne(
         `SELECT COUNT(*) AS cnt FROM drafts WHERE status IN ('approved', 'edited_and_sent') AND sent_at LIKE ?`,
@@ -672,6 +692,7 @@ export const repository = {
       dbQueryOne('SELECT COUNT(*) AS cnt FROM conversations'),
       dbQueryOne('SELECT COUNT(*) AS cnt FROM approved_faqs'),
       dbQueryOne('SELECT COUNT(*) AS cnt FROM media_assets'),
+      dbQueryOne('SELECT COUNT(*) AS cnt FROM knowledge_documents WHERE is_active = 1'),
     ]);
     return {
       pendingDrafts: Number(pendingRow?.cnt ?? 0),
@@ -679,6 +700,7 @@ export const repository = {
       totalConversations: Number(convRow?.cnt ?? 0),
       faqCount: Number(faqRow?.cnt ?? 0),
       mediaCount: Number(mediaRow?.cnt ?? 0),
+      knowledgeDocCount: Number(docRow?.cnt ?? 0),
     };
   },
 
@@ -938,6 +960,132 @@ export const repository = {
 
   async deleteMediaAsset(id: number): Promise<boolean> {
     const res = await dbExecute('DELETE FROM media_assets WHERE id = ?', [id]);
+    return res.changes > 0;
+  },
+
+  async attachImagesToMessage(messageId: number, images: IncomingImagePayload[]): Promise<MessageRecord | null> {
+    if (!Array.isArray(images) || images.length === 0) return null;
+    const existing = await this.getMessageById(messageId);
+    if (!existing) return null;
+    const existingImgs = Array.isArray(existing.metadata?.images) ? existing.metadata.images : [];
+    if (existingImgs.length > 0) return existing;
+    const nextMetadata: Record<string, unknown> = {
+      ...(existing.metadata ?? {}),
+      images: images.slice(0, 3),
+    };
+    await dbExecute('UPDATE messages SET metadata_json = ? WHERE id = ?', [
+      JSON.stringify(nextMetadata),
+      messageId,
+    ]);
+    return this.getMessageById(messageId);
+  },
+
+  async listKnowledgeDocuments(filters?: {
+    activeOnly?: boolean;
+    category?: string;
+    search?: string;
+  }): Promise<KnowledgeDocumentRecord[]> {
+    const clauses: string[] = [];
+    const params: DbParam[] = [];
+    if (filters?.activeOnly) {
+      clauses.push('is_active = 1');
+    }
+    if (filters?.category && filters.category !== 'all') {
+      clauses.push('category = ?');
+      params.push(filters.category.trim());
+    }
+    if (filters?.search && filters.search.trim().length > 0) {
+      const q = `%${filters.search.trim()}%`;
+      clauses.push(
+        '(LOWER(title) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?) OR LOWER(content) LIKE LOWER(?) OR LOWER(COALESCE(source_filename, \'\')) LIKE LOWER(?))',
+      );
+      params.push(q, q, q, q);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await dbQueryAll(
+      `SELECT * FROM knowledge_documents ${whereSql} ORDER BY priority DESC, updated_at DESC, id DESC`,
+      params,
+    );
+    return rows.map(mapKnowledgeDocument);
+  },
+
+  async getKnowledgeDocumentById(id: number): Promise<KnowledgeDocumentRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM knowledge_documents WHERE id = ?', [id]);
+    return row ? mapKnowledgeDocument(row) : null;
+  },
+
+  async createKnowledgeDocument(input: {
+    title: string;
+    category?: string;
+    sourceFilename?: string | null;
+    content: string;
+    priority?: number;
+    isActive?: boolean;
+    createdBy?: string | null;
+  }): Promise<KnowledgeDocumentRecord> {
+    const now = new Date().toISOString();
+    const priority =
+      typeof input.priority === 'number' && Number.isFinite(input.priority) ? Math.round(input.priority) : 100;
+    const isActive = input.isActive === false ? 0 : 1;
+    const newId = await dbInsert(
+      `INSERT INTO knowledge_documents (
+        title, category, source_filename, content, priority, is_active, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.title.trim(),
+        (input.category ?? 'Cập nhật mới nhất').trim() || 'Cập nhật mới nhất',
+        input.sourceFilename ? input.sourceFilename.trim() : null,
+        input.content.trim(),
+        priority,
+        isActive,
+        input.createdBy ?? null,
+        now,
+        now,
+      ],
+    );
+    return (await this.getKnowledgeDocumentById(newId))!;
+  },
+
+  async updateKnowledgeDocument(
+    id: number,
+    input: {
+      title?: string;
+      category?: string;
+      content?: string;
+      priority?: number;
+      isActive?: boolean;
+    },
+  ): Promise<KnowledgeDocumentRecord | null> {
+    const existing = await this.getKnowledgeDocumentById(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const nextTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim() : existing.title;
+    const nextCategory =
+      typeof input.category === 'string' && input.category.trim() ? input.category.trim() : existing.category;
+    const nextContent =
+      typeof input.content === 'string' && input.content.trim() ? input.content.trim() : existing.content;
+    const nextPriority =
+      typeof input.priority === 'number' && Number.isFinite(input.priority)
+        ? Math.round(input.priority)
+        : existing.priority;
+    const nextActive = typeof input.isActive === 'boolean' ? (input.isActive ? 1 : 0) : existing.isActive ? 1 : 0;
+
+    await dbExecute(
+      `UPDATE knowledge_documents
+       SET title = ?,
+           category = ?,
+           content = ?,
+           priority = ?,
+           is_active = ?,
+           updated_at = ?
+       WHERE id = ?`,
+      [nextTitle, nextCategory, nextContent, nextPriority, nextActive, now, id],
+    );
+    return this.getKnowledgeDocumentById(id);
+  },
+
+  async deleteKnowledgeDocument(id: number): Promise<boolean> {
+    const res = await dbExecute('DELETE FROM knowledge_documents WHERE id = ?', [id]);
     return res.changes > 0;
   },
 

@@ -20,6 +20,36 @@ function arrayBufferToBase64(buffer) {
   return btoa(parts.join(''));
 }
 
+async function compressBlobInWorker(blob, maxDim = 1280, quality = 0.8) {
+  try {
+    if (
+      typeof createImageBitmap !== 'function' ||
+      typeof OffscreenCanvas !== 'function'
+    ) {
+      return null;
+    }
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = new OffscreenCanvas(w, h);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      const outMime = blob.type === 'image/png' && blob.size <= 350_000 ? 'image/png' : 'image/jpeg';
+      const outBlob = await canvas.convertToBlob({ type: outMime, quality });
+      if (outBlob.size > 2_200_000) return null;
+      const buf = await outBlob.arrayBuffer();
+      return `data:${outMime};base64,${arrayBufferToBase64(buf)}`;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
 async function fetchImageAsDataUrl(url, extraHeaders = {}, withCredentials = false) {
   if (!url || typeof url !== 'string') return null;
   if (url.startsWith('data:image/')) return url;
@@ -37,11 +67,21 @@ async function fetchImageAsDataUrl(url, extraHeaders = {}, withCredentials = fal
     if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType)) {
       return null;
     }
-    const buf = await res.arrayBuffer();
-    if (!buf.byteLength || buf.byteLength > 2_400_000) {
+    const blob = await res.blob();
+    if (!blob.size || blob.size > 8_000_000) {
       return null;
     }
-    const dataUrl = `data:${mimeType};base64,${arrayBufferToBase64(buf)}`;
+
+    let dataUrl = null;
+    if (blob.size > 450_000 && mimeType !== 'image/gif') {
+      dataUrl = await compressBlobInWorker(blob, 1280, 0.8);
+    }
+    if (!dataUrl) {
+      if (blob.size > 2_300_000) return null;
+      const buf = await blob.arrayBuffer();
+      dataUrl = `data:${mimeType};base64,${arrayBufferToBase64(buf)}`;
+    }
+
     if (imageDataUrlCache.size > 40) {
       const firstKey = imageDataUrlCache.keys().next().value;
       if (firstKey) imageDataUrlCache.delete(firstKey);
@@ -59,8 +99,9 @@ async function resolveIncomingMessageImages(messages) {
   for (const m of messages) {
     if (!m || typeof m !== 'object') continue;
     const next = { ...m };
+    delete next._imgEl;
     if (!next.imageDataUrl && typeof next.imageUrl === 'string' && next.imageUrl.length > 0) {
-      const resolved = await fetchImageAsDataUrl(next.imageUrl);
+      const resolved = await fetchImageAsDataUrl(next.imageUrl, {}, true);
       if (resolved) {
         next.imageDataUrl = resolved;
       }

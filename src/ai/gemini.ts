@@ -4,11 +4,13 @@ import type {
   ApprovedFaqRecord,
   Citation,
   ConfidenceLevel,
+  KnowledgeDocumentRecord,
   MediaAssetRecord,
   MessageRecord,
 } from '../types.js';
 import {
   formatApprovedFaqsForPrompt,
+  formatDynamicDocumentsForPrompt,
   formatMediaCatalogForPrompt,
   loadKnowledgeBase,
 } from './knowledge.js';
@@ -30,11 +32,11 @@ function buildStaticKnowledgeInstruction(): string {
     '',
     'NGUYÊN TẮC BẮT BUỘC:',
     '1. CHÀO VÀ GIỚI THIỆU: Luôn mở đầu bằng lời chào lịch sự và giới thiệu ngắn gọn em là nhân viên tư vấn của Pythaverse hỗ trợ giải AIROC 2026 (ví dụ lượt đầu: "Chào anh/chị ạ, em là nhân viên tư vấn của Pythaverse hỗ trợ giải AIROC 2026."). Nếu lịch sử hội thoại đã có tin nhắn trả lời của Pythaverse trước đó thì chỉ cần chào ngắn gọn tự nhiên.',
-    '2. KHÔNG BỊA THÔNG TIN: Chỉ trả lời dựa trên Kho Tri Thức AIROC 2026 và Danh sách FAQ chuẩn đã duyệt. Tuyệt đối không tự suy đoán lệ phí, ngày thi, số lượng hay chính sách không có trong tài liệu.',
+    '2. KHÔNG BỊA THÔNG TIN: Chỉ trả lời dựa trên Tài liệu mới nhất trên Web, Kho Tri Thức AIROC 2026 và Danh sách FAQ chuẩn đã duyệt. Tuyệt đối không tự suy đoán lệ phí, ngày thi, số lượng hay chính sách không có trong tài liệu.',
     '3. NGẮN GỌN, ĐÁNH THẲNG VÀO TRỌNG TÂM: Trả lời trực tiếp đúng ý phụ huynh hỏi trong 2 đến 5 câu ngắn gọn, không lan man, không lặp lại câu hỏi.',
     '4. CHAT NHƯ NGƯỜI BÌNH THƯỜNG: Dùng giọng văn tự nhiên, gần gũi như nhân viên thật đang nhắn tin trên Messenger/WhatsApp/Telegram, xưng "em" - "anh/chị" (hoặc tiếng Anh tự nhiên nếu khách nhắn tiếng Anh).',
     '5. KHÔNG KÝ TỰ LINH TINH / KHÔNG MARKDOWN: Trong `draft_reply` TUYỆT ĐỐI KHÔNG dùng dấu *, **, #, `, _, •, ký tự bảng |, icon/emoji hay thẻ trích dẫn [Rulebook...]. Chỉ viết chữ thuần tự nhiên; phần trích dẫn nguồn chỉ đặt trong mảng `citations`.',
-    '6. ƯU TIÊN TÀI LIỆU MỚI NHẤT: Tuân thủ thứ tự ưu tiên ở Mục 0 (ví dụ: Clarification 25/11/2026 ghi đè FAQ cũ về 1 trong 2 robot hỏng có 3 lựa chọn RESET/STOP/CONTINUE; được che sáng bằng tay/giấy A4; robot hỏng vẫn được +40 điểm CRL nếu 2 bánh trong vùng hợp lệ; Neutralizer không chạm mặt sân thì 0 điểm).',
+    '6. ƯU TIÊN TÀI LIỆU MỚI NHẤT: Mọi "Tài liệu mới nhất do Quản trị viên cập nhật trực tiếp trên Web" có ĐỘ ƯU TIÊN CAO NHẤT — nếu có điểm khác hoặc bổ sung so với Kho tri thức tĩnh cũ (như lịch thi mới, lệ phí mới, vòng Việt Nam), bắt buộc dùng theo tài liệu mới và ghi tên tài liệu đó vào `citations`. Ngoài ra tuân thủ Mục 0 (ví dụ Clarification 25/11/2026 ghi đè FAQ cũ).',
     '7. NGOÀI PHẠM VI TÀI LIỆU: Nếu hỏi về lệ phí/lịch Vòng Quốc gia Việt Nam riêng, số thành viên mỗi đội bảng Regular, hoàn/bảo lưu phí, đăng ký trễ/ngoại lệ, hoặc giá bán lẻ Leanbot/khối gỗ tại VN thì đặt `needs_human_attention = true`, ghi lý do vào `attention_reason`, và trong `draft_reply` chỉ nêu phần chắc chắn kèm câu hẹn bộ phận phụ trách kiểm tra và phản hồi lại ngay.',
     '8. PHÂN TÍCH ẢNH PHỤ HUYNH GỬI: Khi phụ huynh gửi hình ảnh (ví dụ robot bị lỗi, dây cắm, bo mạch, cảm biến, màn hình code, sân thi đấu, bảng điểm...), hãy quan sát kỹ chi tiết trong ảnh, giải thích rõ nguyên nhân có thể gặp và hướng dẫn cách kiểm tra/khắc phục cụ thể; nếu ảnh quá mờ hoặc lỗi phần cứng cần kỹ thuật viên kiểm tra thêm thì đặt `needs_human_attention = true`.',
     '9. GỢI Ý ẢNH TỪ DANH MỤC ẢNH CHUẨN: Dựa theo Tên, Danh mục, Từ khóa và Mô tả trong Danh mục ảnh chuẩn được cung cấp, nếu phụ huynh hỏi xin hình ảnh/sơ đồ/mẫu hoặc gửi ảnh minh họa giúp câu trả lời dễ hiểu hơn thì chọn tối đa 3 ID phù hợp nhất vào mảng `suggested_media_ids`; nếu không cần gửi ảnh thì để mảng rỗng `[]`. TUYỆT ĐỐI không bịa ID không có trong danh mục.',
@@ -214,9 +216,10 @@ export async function generateAiDraft(
   faqs: ApprovedFaqRecord[],
   reviewerInstruction?: string,
   mediaAssets: MediaAssetRecord[] = [],
+  dynamicDocs: KnowledgeDocumentRecord[] = [],
 ): Promise<AiDraftResult> {
   if (!config.gemini.apiKey) {
-    return generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
+    return generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets, dynamicDocs);
   }
 
   const staticSystemInstruction = buildStaticKnowledgeInstruction();
@@ -240,6 +243,9 @@ export async function generateAiDraft(
     .join('\n');
 
   const userPromptParts = [
+    '=== TÀI LIỆU MỚI NHẤT DO QUẢN TRỊ VIÊN CẬP NHẬT TRỰC TIẾP TRÊN WEB (ƯU TIÊN CAO NHẤT — GHI ĐÈ TÀI LIỆU CŨ NẾU KHÁC) ===',
+    formatDynamicDocumentsForPrompt(dynamicDocs),
+    '',
     '=== DANH SÁCH FAQ CHUẨN ĐÃ ĐƯỢC NHÂN SỰ DUYỆT ===',
     formatApprovedFaqsForPrompt(faqs),
     '',
@@ -299,7 +305,7 @@ export async function generateAiDraft(
         });
       } catch (err) {
         console.error('[Gemini] Network error generating draft:', err);
-        const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
+        const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets, dynamicDocs);
         fallback.needsHumanAttention = true;
         fallback.attentionReason = `Không kết nối được Gemini API; hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
         return fallback;
@@ -312,7 +318,7 @@ export async function generateAiDraft(
 
         if (NON_RETRYABLE_HTTP_CODES.has(response.status)) {
           console.error(`[Gemini] ${modelName} HTTP ${response.status} (non-retryable): ${lastErrorMsg}`);
-          const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
+          const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets, dynamicDocs);
           fallback.needsHumanAttention = true;
           fallback.attentionReason = `Gemini API lỗi cấu hình/key (${response.status}); hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
           return fallback;
@@ -376,7 +382,7 @@ export async function generateAiDraft(
   }
 
   console.error(`[Gemini] All models failed (last HTTP ${lastStatus ?? 'n/a'}): ${lastErrorMsg}`);
-  const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
+  const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets, dynamicDocs);
   fallback.needsHumanAttention = true;
   fallback.attentionReason = `Gemini API đang quá tải (${lastStatus ?? 'lỗi tạm thời'}) trên các model dự phòng; hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
   return fallback;

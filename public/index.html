@@ -29,6 +29,7 @@
     <button class="tab-btn" data-tab="simulator">🧪 Giả lập phụ huynh</button>
     <button class="tab-btn" data-tab="faqs">📚 Kho FAQ chuẩn (<span id="stat-faqs">0</span>)</button>
     <button class="tab-btn" data-tab="media">🖼️ Danh mục ảnh (<span id="stat-media">0</span>)</button>
+    <button class="tab-btn" data-tab="docs">📄 Tài liệu AI (<span id="stat-docs">0</span>)</button>
     <button id="tab-btn-users" class="tab-btn hidden" data-tab="users">👥 Nhân sự</button>
     <button class="tab-btn" data-tab="setup">🔌 Hướng dẫn kết nối kênh</button>
     <div id="user-bar" class="user-bar">
@@ -103,6 +104,9 @@
           </form>
           <div id="chat-messages" class="chat-messages"></div>
           <form id="manual-reply-form" class="manual-reply-bar hidden">
+            <select id="manual-media-select" class="manual-media-select" title="Chọn ảnh chuẩn từ Danh mục để gửi kèm (tùy chọn)">
+              <option value="">🖼️ Gửi kèm ảnh...</option>
+            </select>
             <input
               id="manual-reply-input"
               type="text"
@@ -283,6 +287,68 @@
       </div>
     </section>
 
+    <!-- TAB 3C: SELF-UPDATING AI KNOWLEDGE DOCUMENTS -->
+    <section id="tab-docs" class="tab-panel">
+      <div class="faq-layout">
+        <div class="panel faq-form-panel">
+          <h2 id="doc-form-heading">📄 Tải tài liệu mới cho AI tự cập nhật</h2>
+          <p class="muted">Đẩy trực tiếp file <code>.txt</code>, <code>.md</code>, <code>.docx</code>, <code>.pdf</code>, ảnh thông báo hoặc dán nội dung mới lên đây. AI sẽ <strong>tự động học &amp; ưu tiên</strong> dùng ngay ở các lượt soạn nháp tiếp theo.</p>
+          <form id="doc-create-form">
+            <div class="form-group">
+              <label for="doc-file">Chọn file từ máy (tùy chọn — tự trích xuất chữ)</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="doc-file" type="file" accept=".txt,.md,.csv,.json,.docx,.pdf,.png,.jpg,.jpeg,.webp" style="flex:1;" />
+                <button id="doc-extract-btn" type="button" class="btn btn-outline" style="padding:6px 9px;font-size:12px;">✨ Đọc file</button>
+              </div>
+              <div id="doc-extract-status" class="muted" style="font-size:11.5px;margin-top:4px;"></div>
+            </div>
+            <div class="form-group">
+              <label for="doc-title">Tên tài liệu / Thông báo</label>
+              <input id="doc-title" type="text" placeholder="vd: Lịch thi & Lệ phí Vòng Quốc gia Việt Nam AIROC 2026" required />
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="doc-category">Phân loại</label>
+                <input id="doc-category" type="text" list="doc-cat-suggestions" value="Cập nhật mới nhất" />
+                <datalist id="doc-cat-suggestions">
+                  <option value="Cập nhật mới nhất"></option>
+                  <option value="Thể lệ chính thức"></option>
+                  <option value="Lịch trình &amp; Lệ phí"></option>
+                  <option value="Kỹ thuật Robot"></option>
+                  <option value="Thông báo BTC"></option>
+                  <option value="Khác"></option>
+                </datalist>
+              </div>
+              <div class="form-group">
+                <label for="doc-priority">Độ ưu tiên AI</label>
+                <select id="doc-priority" class="select-input">
+                  <option value="200">🔥 Cao nhất — Ghi đè tài liệu cũ (200)</option>
+                  <option value="100" selected>📌 Bình thường (100)</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="doc-content">Nội dung kiến thức AI cần học (có thể chỉnh sửa trước khi lưu)</label>
+              <textarea id="doc-content" rows="7" placeholder="Nội dung file sau khi đọc sẽ hiện ở đây, hoặc bạn gõ/dán trực tiếp thông báo mới vào đây..." required></textarea>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button id="doc-submit-btn" type="submit" class="btn btn-primary" style="flex:1;">⬆️ Lưu &amp; Tự cập nhật AI ngay</button>
+              <button id="doc-cancel-edit-btn" type="button" class="btn btn-secondary hidden">Hủy sửa</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel faq-list-panel">
+          <div class="panel-title-bar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+            <h2 style="margin:0;">🧠 Kho tài liệu AI đang dùng (<span id="doc-count-title">0</span>)</h2>
+            <input id="doc-search" type="search" placeholder="🔍 Tìm tên hoặc nội dung tài liệu..." style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;min-width:220px;" />
+          </div>
+          <div id="doc-list" class="faq-list"></div>
+          <div id="doc-base-summary" class="doc-base-footer muted"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 4: CHANNEL CONNECTION GUIDE -->
     <section id="tab-setup" class="tab-panel">
       <div class="panel setup-panel">
@@ -351,6 +417,17 @@
 
     <!-- TAB 5: STAFF MANAGEMENT (ADMIN ONLY) -->
     <section id="tab-users" class="tab-panel">
+      <div class="panel admin-shortcuts">
+        <div>
+          <h2 style="margin:0 0 4px;">⚙️ Trung tâm quản trị nhanh (Admin)</h2>
+          <p class="muted" style="margin:0;font-size:12.5px;">Mọi hình ảnh chuẩn và tài liệu mới bạn tải lên web sẽ được lưu bền vững vào cơ sở dữ liệu và AI tự động cập nhật ngay lập tức.</p>
+        </div>
+        <div class="admin-shortcut-btns">
+          <button type="button" class="btn btn-primary" data-jump-tab="media">🖼️ Thêm / Quản lý Danh mục ảnh</button>
+          <button type="button" class="btn btn-primary" data-jump-tab="docs">📄 Tải tài liệu mới cho AI tự học</button>
+          <button type="button" class="btn btn-outline" data-jump-tab="setup">🔑 Bridge Key &amp; Extension</button>
+        </div>
+      </div>
       <div class="faq-layout">
         <div class="panel faq-form-panel">
           <h2>➕ Tạo tài khoản nhân sự duyệt</h2>

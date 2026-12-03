@@ -175,6 +175,20 @@ export interface ApprovedFaqRecord {
   createdAt: string;
 }
 
+export interface KnowledgeDocumentRecord {
+  id: number;
+  title: string;
+  category: string;
+  sourceFilename: string | null;
+  content: string;
+  charCount: number;
+  priority: number;
+  isActive: boolean;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AiDraftResult {
   draftReply: string;
   citations: Citation[];

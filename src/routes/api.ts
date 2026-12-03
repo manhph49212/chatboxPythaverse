@@ -5,6 +5,7 @@ import { getExtensionBridgeStatus, recordExtensionHeartbeat } from '../channels/
 import { getDatabaseInfo } from '../db/database.js';
 import { repository } from '../db/repository.js';
 import { sanitizeParentProfile } from '../services/profile-extractor.js';
+import { extractTextFromUploadedFile } from '../services/doc-parser.js';
 import { getKnowledgeSummary } from '../ai/knowledge.js';
 import { registerSseClient, broadcastEvent } from '../services/realtime.js';
 import {
@@ -345,8 +346,16 @@ apiRouter.post(
   requireAuth,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const id = parseIdParam(req.params.id);
-    const body = (req.body ?? {}) as { text?: string; reviewerName?: string };
-    const result = await sendManualReply(id, body.text ?? '', req.currentUser?.displayName || body.reviewerName);
+    const body = (req.body ?? {}) as { text?: string; reviewerName?: string; mediaIds?: unknown[] };
+    const mediaIds = Array.isArray(body.mediaIds)
+      ? body.mediaIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+    const result = await sendManualReply(
+      id,
+      body.text ?? '',
+      req.currentUser?.displayName || body.reviewerName,
+      mediaIds,
+    );
     res.json({ ok: true, ...result });
   }),
 );
@@ -391,9 +400,131 @@ apiRouter.delete(
   }),
 );
 
-apiRouter.get('/knowledge', requireAuth, (_req: Request, res: Response) => {
-  res.json(getKnowledgeSummary());
-});
+apiRouter.get(
+  '/knowledge',
+  requireAuth,
+  asyncHandler(async (_req: Request, res: Response) => {
+    const dynamicDocs = await repository.listKnowledgeDocuments();
+    res.json({ ...getKnowledgeSummary(), dynamicDocs });
+  }),
+);
+
+apiRouter.get(
+  '/knowledge/docs',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const docs = await repository.listKnowledgeDocuments({ category, search });
+    res.json({ ok: true, docs });
+  }),
+);
+
+apiRouter.post(
+  '/knowledge/extract',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { fileName?: string; fileDataUrl?: string };
+    if (!body.fileDataUrl || typeof body.fileDataUrl !== 'string') {
+      throw new HttpError(400, 'Vui lòng chọn file tài liệu để trích xuất.');
+    }
+    try {
+      const result = await extractTextFromUploadedFile({
+        fileName: body.fileName || 'tai-lieu',
+        fileDataUrl: body.fileDataUrl,
+      });
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : 'Không đọc được nội dung file.');
+    }
+  }),
+);
+
+apiRouter.post(
+  '/knowledge/docs',
+  requireAuth,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body ?? {}) as {
+      title?: string;
+      category?: string;
+      content?: string;
+      fileName?: string;
+      fileDataUrl?: string;
+      priority?: number;
+    };
+    let content = (body.content ?? '').trim();
+    const sourceFilename = body.fileName?.trim() || null;
+
+    if (!content && body.fileDataUrl && typeof body.fileDataUrl === 'string') {
+      try {
+        const extracted = await extractTextFromUploadedFile({
+          fileName: sourceFilename || 'tai-lieu',
+          fileDataUrl: body.fileDataUrl,
+        });
+        content = extracted.text;
+      } catch (err) {
+        throw new HttpError(400, err instanceof Error ? err.message : 'Không đọc được nội dung file tải lên.');
+      }
+    }
+
+    const title =
+      (body.title ?? '').trim() ||
+      (sourceFilename ? sourceFilename.replace(/\.[^.]+$/, '') : '');
+    if (!title) {
+      throw new HttpError(400, 'Vui lòng nhập tiêu đề tài liệu.');
+    }
+    if (!content) {
+      throw new HttpError(400, 'Vui lòng nhập hoặc trích xuất nội dung tài liệu cho AI học.');
+    }
+
+    const doc = await repository.createKnowledgeDocument({
+      title,
+      category: body.category,
+      sourceFilename,
+      content,
+      priority: typeof body.priority === 'number' ? body.priority : 100,
+      isActive: true,
+      createdBy: req.currentUser?.displayName || 'Admin Pythaverse',
+    });
+    broadcastEvent('knowledge_updated', { doc });
+    res.status(201).json({ ok: true, doc });
+  }),
+);
+
+apiRouter.post(
+  '/knowledge/docs/:id',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const body = (req.body ?? {}) as {
+      title?: string;
+      category?: string;
+      content?: string;
+      priority?: number;
+      isActive?: boolean;
+    };
+    const doc = await repository.updateKnowledgeDocument(id, body);
+    if (!doc) {
+      throw new HttpError(404, `Không tìm thấy tài liệu #${id}`);
+    }
+    broadcastEvent('knowledge_updated', { doc });
+    res.json({ ok: true, doc });
+  }),
+);
+
+apiRouter.delete(
+  '/knowledge/docs/:id',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const deleted = await repository.deleteKnowledgeDocument(id);
+    if (!deleted) {
+      throw new HttpError(404, `Không tìm thấy tài liệu #${id}`);
+    }
+    broadcastEvent('knowledge_updated', { deletedId: id });
+    res.json({ ok: true });
+  }),
+);
 
 apiRouter.get(
   '/media',
@@ -953,6 +1084,15 @@ apiRouter.post(
           if (matched) {
             if (matched.externalMessageId?.startsWith('ext_sb_') && !item.extId.startsWith('ext_sb_')) {
               await repository.upgradeMessageFromSidebarPreview(matched.id, item.text, item.extId);
+            }
+            if (
+              item.images.length > 0 &&
+              (!Array.isArray(matched.metadata?.images) || matched.metadata.images.length === 0)
+            ) {
+              const updatedMsg = await repository.attachImagesToMessage(matched.id, item.images);
+              if (updatedMsg) {
+                broadcastEvent('message_created', { conversationId: matched.conversationId, message: updatedMsg });
+              }
             }
             skippedCount += 1;
           } else if (canBackfillInitialHistory && i < lastKnownIdx) {

@@ -2,6 +2,7 @@ import type {
   AiDraftResult,
   ApprovedFaqRecord,
   Citation,
+  KnowledgeDocumentRecord,
   MediaAssetRecord,
   MessageRecord,
 } from '../types.js';
@@ -113,6 +114,7 @@ export function generateFallbackDraft(
   faqs: ApprovedFaqRecord[],
   reviewerInstruction?: string,
   mediaAssets: MediaAssetRecord[] = [],
+  dynamicDocs: KnowledgeDocumentRecord[] = [],
 ): AiDraftResult {
   const { sections } = loadKnowledgeBase();
   const inboundTexts = messages
@@ -158,15 +160,47 @@ export function generateFallbackDraft(
     }
   }
 
-  const scoredSections = sections
+  const dynamicSections = dynamicDocs
+    .filter((d) => d.isActive && d.content.trim().length > 0)
+    .flatMap((doc) => {
+      const paras = doc.content.split(/\n{2,}/);
+      const chunks: string[] = [];
+      let cur = '';
+      for (const p of paras) {
+        if (cur.length + p.length > 900 && cur.length > 0) {
+          chunks.push(cur);
+          cur = p;
+        } else {
+          cur = cur ? `${cur}\n${p}` : p;
+        }
+      }
+      if (cur) chunks.push(cur);
+      return chunks.map((chunk, idx) => ({
+        id: `dyn_${doc.id}_${idx}`,
+        title: `[Tài liệu mới: ${doc.title}]`,
+        content: chunk,
+        isDynamic: true,
+        priority: doc.priority,
+      }));
+    });
+
+  const staticSections = sections
     .filter((s) => !s.title.startsWith('0.'))
+    .map((s) => ({ ...s, isDynamic: false, priority: 0 }));
+
+  const scoredSections = [...dynamicSections, ...staticSections]
     .map((sec) => {
       const secNorm = normalizeText(`${sec.title}\n${sec.content}`);
+      let tokenHits = 0;
       let score = 0;
       for (const tok of expandedTokens) {
         if (secNorm.includes(tok)) {
+          tokenHits += 1;
           score += sec.title.toLowerCase().includes(tok) ? 3 : 1;
         }
+      }
+      if (sec.isDynamic && tokenHits >= 2) {
+        score += 4 + Math.min(3, Math.floor(sec.priority / 100));
       }
       return { sec, score };
     })
@@ -261,7 +295,10 @@ export function generateFallbackDraft(
         : 'Chào anh/chị ạ, em đã nhận được hình ảnh anh/chị gửi. Em xin chuyển hình ảnh cho bộ phận kỹ thuật của Pythaverse kiểm tra kỹ và phản hồi anh/chị ngay ạ.';
   }
 
-  if (escalationReason) {
+  const effectiveEscalationReason =
+    topSections[0]?.sec.isDynamic && topSections[0].score >= 6 ? null : escalationReason;
+
+  if (effectiveEscalationReason) {
     draftReply +=
       lang === 'en'
         ? `\nOur coordinator will check this specific detail and follow up with you shortly.`
@@ -272,7 +309,7 @@ export function generateFallbackDraft(
     draftReply += `\nGhi chú duyệt: ${reviewerInstruction}`;
   }
 
-  const confidence = escalationReason || hasInboundImage
+  const confidence = effectiveEscalationReason || hasInboundImage
     ? 'low'
     : topSections.length > 0 && topSections[0].score >= 4
       ? 'high'
@@ -287,10 +324,10 @@ export function generateFallbackDraft(
     citations,
     suggestedMediaIds,
     confidence,
-    needsHumanAttention: Boolean(escalationReason || hasInboundImage || topSections.length === 0),
+    needsHumanAttention: Boolean(effectiveEscalationReason || hasInboundImage || topSections.length === 0),
     attentionReason:
       imageAttentionNote ??
-      escalationReason ??
+      effectiveEscalationReason ??
       (topSections.length === 0 ? 'Chưa tìm thấy điều khoản khớp rõ ràng trong kho tài liệu; người duyệt cần kiểm tra trước khi gửi.' : null),
     detectedLanguage: lang,
     aiEngine: 'local-fallback',

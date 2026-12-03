@@ -147,6 +147,22 @@ CREATE TABLE IF NOT EXISTS media_assets (
 
 CREATE INDEX IF NOT EXISTS idx_media_assets_category
   ON media_assets(category, id);
+
+CREATE TABLE IF NOT EXISTS knowledge_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Cập nhật mới nhất',
+  source_filename TEXT,
+  content TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 100,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_active
+  ON knowledge_documents(is_active, priority, id);
 `;
 
 const POSTGRES_SCHEMA_SQL = `
@@ -272,6 +288,22 @@ CREATE TABLE IF NOT EXISTS media_assets (
 
 CREATE INDEX IF NOT EXISTS idx_media_assets_category
   ON media_assets(category, id);
+
+CREATE TABLE IF NOT EXISTS knowledge_documents (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Cập nhật mới nhất',
+  source_filename TEXT,
+  content TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 100,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_docs_active
+  ON knowledge_documents(is_active, priority, id);
 
 ALTER TABLE drafts ADD COLUMN IF NOT EXISTS suggested_media_ids_json TEXT;
 ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS media_ids_json TEXT;

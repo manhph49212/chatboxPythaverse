@@ -1242,3 +1242,73 @@ body {
   border-radius: 6px;
   border: 1px solid #93c5fd;
 }
+
+.manual-media-select {
+  max-width: 175px;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: #fff;
+  color: var(--text);
+}
+
+.admin-shortcuts {
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 1px solid #bfdbfe;
+  background: #f8fbff;
+}
+
+.admin-shortcut-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.doc-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.doc-card-inactive {
+  opacity: 0.6;
+  background: #f8fafc;
+}
+
+.doc-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.doc-content-preview {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #334155;
+  white-space: pre-wrap;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.doc-base-footer {
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  background: #f8fafc;
+  font-size: 12px;
+}

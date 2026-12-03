@@ -14,6 +14,9 @@ const state = {
   simImageDataUrl: null,
   selectedDraftMediaIds: [],
   lastReviewedDraftId: null,
+  knowledgeDocs: [],
+  docSearch: '',
+  editingDocId: null,
   users: [],
   appStatus: null,
   authEnabled: true,
@@ -606,14 +609,17 @@ function renderDraftReview() {
       </div>
 
       <div class="draft-media-box">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
           <strong style="font-size:12px;color:#1e293b;">🖼️ Ảnh gợi ý đính kèm (${selectedChips.length})</strong>
-          <select id="draft-add-media-select" style="max-width:210px;font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;">
-            <option value="">+ Thêm ảnh từ Danh mục...</option>
-            ${availableToAdd
-              .map((a) => `<option value="${a.id}">${esc(a.category)}: ${esc(a.name)}</option>`)
-              .join('')}
-          </select>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <select id="draft-add-media-select" style="max-width:190px;font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;">
+              <option value="">+ Chọn ảnh sẵn...</option>
+              ${availableToAdd
+                .map((a) => `<option value="${a.id}">${esc(a.category)}: ${esc(a.name)}</option>`)
+                .join('')}
+            </select>
+            <button type="button" id="draft-upload-new-media" class="btn btn-outline" style="padding:3px 7px;font-size:11px;">⬆️ Tải ảnh mới</button>
+          </div>
         </div>
         ${
           selectedChips.length > 0
@@ -725,6 +731,10 @@ function renderDraftReview() {
         state.selectedDraftMediaIds.push(addId);
         renderDraftReview();
       }
+    });
+
+    $('#draft-upload-new-media')?.addEventListener('click', () => {
+      switchTab('media');
     });
 
     const faqCheck = $('#save-faq-check');
@@ -863,6 +873,17 @@ async function loadMediaAssets() {
   state.mediaAssets = data.media || [];
   if ($('#media-count-title')) $('#media-count-title').textContent = String(state.mediaAssets.length);
   if ($('#stat-media')) $('#stat-media').textContent = String(state.mediaAssets.length);
+  const manualSelect = $('#manual-media-select');
+  if (manualSelect) {
+    const prevVal = manualSelect.value;
+    manualSelect.innerHTML = [
+      `<option value="">🖼️ Gửi kèm ảnh...</option>`,
+      ...state.mediaAssets.map((a) => `<option value="${a.id}">${esc(a.category)}: ${esc(a.name)}</option>`),
+    ].join('');
+    if (prevVal && state.mediaAssets.some((a) => String(a.id) === prevVal)) {
+      manualSelect.value = prevVal;
+    }
+  }
   renderMediaLibrary();
   if (state.selectedDetail) {
     renderDraftReview();
@@ -995,10 +1016,127 @@ async function loadFaqs() {
 async function loadKnowledgeInfo() {
   const data = await api('/api/knowledge');
   const box = $('#knowledge-summary-box');
-  box.innerHTML = `
-    <p>File tổng hợp: <code>${esc(data.path)}</code> (${data.charCount.toLocaleString('vi-VN')} ký tự · ${data.sectionCount} mục).</p>
-    <p>Tài liệu gốc đã nạp (${data.sourceFiles.length} file): ${data.sourceFiles.map((f) => `<code>${esc(f)}</code>`).join(' ')}</p>
-  `;
+  if (box) {
+    box.innerHTML = `
+      <p>File tổng hợp nền: <code>${esc(data.path)}</code> (${data.charCount.toLocaleString('vi-VN')} ký tự · ${data.sectionCount} mục).</p>
+      <p>Tài liệu gốc đã nạp (${data.sourceFiles.length} file): ${data.sourceFiles.map((f) => `<code>${esc(f)}</code>`).join(' ')}</p>
+    `;
+  }
+  const baseFooter = $('#doc-base-summary');
+  if (baseFooter) {
+    baseFooter.innerHTML = `📚 <strong>Kho thể lệ nền mặc định:</strong> ${data.sourceFiles.length} file PDF AIROC 2026 (${data.charCount.toLocaleString('vi-VN')} ký tự) — luôn hoạt động song song. Các tài liệu bạn thêm ở trên sẽ có <strong>quyền ưu tiên cao hơn</strong> khi có thông báo mới.`;
+  }
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không đọc được file từ máy.'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+}
+
+function resetDocForm() {
+  state.editingDocId = null;
+  $('#doc-create-form')?.reset();
+  if ($('#doc-category')) $('#doc-category').value = 'Cập nhật mới nhất';
+  if ($('#doc-priority')) $('#doc-priority').value = '100';
+  if ($('#doc-form-heading')) $('#doc-form-heading').textContent = '📄 Tải tài liệu mới cho AI tự cập nhật';
+  if ($('#doc-submit-btn')) $('#doc-submit-btn').textContent = '⬆️ Lưu & Tự cập nhật AI ngay';
+  $('#doc-cancel-edit-btn')?.classList.add('hidden');
+  if ($('#doc-extract-status')) $('#doc-extract-status').textContent = '';
+}
+
+async function loadKnowledgeDocs() {
+  const data = await api('/api/knowledge/docs');
+  state.knowledgeDocs = data.docs || [];
+  const activeCount = state.knowledgeDocs.filter((d) => d.isActive).length;
+  if ($('#stat-docs')) $('#stat-docs').textContent = String(activeCount);
+  if ($('#doc-count-title')) $('#doc-count-title').textContent = String(state.knowledgeDocs.length);
+  renderKnowledgeDocs();
+}
+
+function renderKnowledgeDocs() {
+  const list = $('#doc-list');
+  if (!list) return;
+  const q = state.docSearch.trim().toLowerCase();
+  const filtered = state.knowledgeDocs.filter((d) => {
+    if (!q) return true;
+    return `${d.title} ${d.category} ${d.sourceFilename || ''} ${d.content}`.toLowerCase().includes(q);
+  });
+
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="empty-state">Chưa có tài liệu cập nhật nào. Hãy chọn file (Word/PDF/TXT/Ảnh) hoặc dán thông báo mới ở cột bên trái để AI tự học ngay!</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered
+    .map(
+      (d) => `
+      <div class="doc-card ${d.isActive ? '' : 'doc-card-inactive'}">
+        <div class="doc-badges">
+          <span class="badge ${d.priority >= 150 ? 'badge-low' : 'badge-messenger'}">${d.priority >= 150 ? '🔥 Ưu tiên cao' : '📌 Chuẩn'} (${d.priority})</span>
+          <span class="badge badge-high">${esc(d.category)}</span>
+          <span class="badge ${d.isActive ? 'badge-high' : 'badge-medium'}">${d.isActive ? '✅ AI đang dùng' : '⏸️ Đang tắt'}</span>
+          ${d.sourceFilename ? `<span class="muted" style="font-size:11.5px;">📎 ${esc(d.sourceFilename)}</span>` : ''}
+        </div>
+        <div class="faq-card-q">${esc(d.title)}</div>
+        <div class="doc-content-preview">${esc(d.content.slice(0, 600))}${d.content.length > 600 ? '\n...' : ''}</div>
+        <div class="faq-card-foot">
+          <span>Bởi ${esc(d.createdBy || 'Staff')} · ${d.charCount.toLocaleString('vi-VN')} ký tự · ${formatTime(d.updatedAt)}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline" style="padding:4px 9px;font-size:11.5px;" data-edit-doc="${d.id}">✏️ Sửa</button>
+            <button type="button" class="btn btn-secondary" style="padding:4px 9px;font-size:11.5px;" data-toggle-doc="${d.id}">${d.isActive ? '⏸️ Tạm tắt' : '▶️ Bật lại'}</button>
+            <button type="button" class="btn btn-danger" style="padding:4px 9px;font-size:11.5px;" data-del-doc="${d.id}">🗑️ Xóa</button>
+          </div>
+        </div>
+      </div>
+    `,
+    )
+    .join('');
+
+  list.querySelectorAll('[data-edit-doc]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = Number(btn.dataset.editDoc);
+      const doc = state.knowledgeDocs.find((x) => x.id === id);
+      if (!doc) return;
+      state.editingDocId = doc.id;
+      $('#doc-title').value = doc.title;
+      $('#doc-category').value = doc.category;
+      $('#doc-priority').value = doc.priority >= 150 ? '200' : '100';
+      $('#doc-content').value = doc.content;
+      if ($('#doc-form-heading')) $('#doc-form-heading').textContent = `✏️ Sửa tài liệu #${doc.id}`;
+      if ($('#doc-submit-btn')) $('#doc-submit-btn').textContent = '💾 Lưu cập nhật cho AI';
+      $('#doc-cancel-edit-btn')?.classList.remove('hidden');
+      $('#doc-content')?.focus();
+    });
+  });
+
+  list.querySelectorAll('[data-toggle-doc]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.toggleDoc);
+      const doc = state.knowledgeDocs.find((x) => x.id === id);
+      if (!doc) return;
+      await api(`/api/knowledge/docs/${id}`, {
+        method: 'POST',
+        body: JSON.stringify({ isActive: !doc.isActive }),
+      });
+      showToast(doc.isActive ? 'Đã tạm tắt tài liệu này khỏi AI.' : 'Đã bật lại tài liệu cho AI sử dụng.', 'info');
+      await Promise.all([loadKnowledgeDocs(), loadStatus()]);
+    });
+  });
+
+  list.querySelectorAll('[data-del-doc]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.delDoc);
+      if (!confirm('Xóa vĩnh viễn tài liệu này khỏi trí nhớ AI?')) return;
+      await api(`/api/knowledge/docs/${id}`, { method: 'DELETE' });
+      if (state.editingDocId === id) resetDocForm();
+      showToast('Đã xóa tài liệu.', 'info');
+      await Promise.all([loadKnowledgeDocs(), loadStatus()]);
+    });
+  });
 }
 
 async function loadAdminBridgeConfig() {
@@ -1021,19 +1159,30 @@ async function loadAdminBridgeConfig() {
   }
 }
 
+function switchTab(tabName) {
+  if (!tabName) return;
+  $$('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tabName));
+  $$('.tab-panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${tabName}`));
+  if (tabName === 'simulator') {
+    void renderSimulatorPhoneIfMatching();
+  } else if (tabName === 'setup') {
+    void loadAdminBridgeConfig();
+  } else if (tabName === 'docs') {
+    void loadKnowledgeDocs();
+  }
+}
+
 function setupEvents() {
   // Tabs
   $$('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      $$('.tab-btn').forEach((b) => b.classList.remove('active'));
-      $$('.tab-panel').forEach((p) => p.classList.remove('active'));
-      btn.classList.add('active');
-      $(`#tab-${btn.dataset.tab}`).classList.add('active');
-      if (btn.dataset.tab === 'simulator') {
-        void renderSimulatorPhoneIfMatching();
-      } else if (btn.dataset.tab === 'setup') {
-        void loadAdminBridgeConfig();
-      }
+      switchTab(btn.dataset.tab);
+    });
+  });
+
+  $$('[data-jump-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchTab(btn.dataset.jumpTab);
     });
   });
 
@@ -1129,14 +1278,18 @@ function setupEvents() {
     e.preventDefault();
     if (!state.selectedConvId) return;
     const input = $('#manual-reply-input');
+    const mediaSelect = $('#manual-media-select');
     const text = input.value.trim();
-    if (!text) return;
+    const selectedMediaId = Number(mediaSelect?.value || 0);
+    const mediaIds = selectedMediaId > 0 ? [selectedMediaId] : [];
+    if (!text && mediaIds.length === 0) return;
     try {
       await api(`/api/conversations/${state.selectedConvId}/manual-reply`, {
         method: 'POST',
-        body: JSON.stringify({ text, reviewerName: getReviewerName() }),
+        body: JSON.stringify({ text, mediaIds, reviewerName: getReviewerName() }),
       });
       input.value = '';
+      if (mediaSelect) mediaSelect.value = '';
       showToast('Đã gửi phản hồi thủ công.', 'success');
       await Promise.all([selectConversation(state.selectedConvId), loadConversations(), loadStatus()]);
     } catch (err) {
@@ -1322,6 +1475,100 @@ function setupEvents() {
   $('#media-search')?.addEventListener('input', (e) => {
     state.mediaSearch = e.target.value;
     renderMediaLibrary();
+  });
+
+  async function extractDocFileIntoForm() {
+    const file = $('#doc-file')?.files?.[0];
+    if (!file) return;
+    const statusEl = $('#doc-extract-status');
+    const extractBtn = $('#doc-extract-btn');
+    if (statusEl) statusEl.textContent = `⏳ Đang đọc "${file.name}"...`;
+    if (extractBtn) extractBtn.disabled = true;
+    try {
+      const isPlainImg = file.type.startsWith('image/');
+      const fileDataUrl = isPlainImg ? await compressImageFile(file, 1600, 0.85) : await readFileAsDataUrl(file);
+      const res = await api('/api/knowledge/extract', {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, fileDataUrl }),
+      });
+      if ($('#doc-title') && !$('#doc-title').value.trim()) {
+        $('#doc-title').value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      }
+      if ($('#doc-content')) {
+        $('#doc-content').value = res.text || '';
+      }
+      if (statusEl) {
+        statusEl.textContent = `✅ Đã đọc ${(res.text || '').length.toLocaleString('vi-VN')} ký tự từ "${file.name}" (${res.method}). Bạn có thể sửa rồi bấm Lưu.`;
+      }
+    } catch (err) {
+      if (statusEl) statusEl.textContent = `⚠️ ${err.message}`;
+      showToast(err.message, 'error');
+    } finally {
+      if (extractBtn) extractBtn.disabled = false;
+    }
+  }
+
+  $('#doc-file')?.addEventListener('change', () => {
+    void extractDocFileIntoForm();
+  });
+
+  $('#doc-extract-btn')?.addEventListener('click', () => {
+    void extractDocFileIntoForm();
+  });
+
+  $('#doc-cancel-edit-btn')?.addEventListener('click', () => {
+    resetDocForm();
+  });
+
+  $('#doc-create-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#doc-submit-btn');
+    btn.disabled = true;
+    try {
+      const file = $('#doc-file')?.files?.[0];
+      if (!$('#doc-content').value.trim() && file) {
+        await extractDocFileIntoForm();
+      }
+      const title = $('#doc-title').value.trim();
+      const category = $('#doc-category').value.trim();
+      const priority = Number($('#doc-priority').value || 100);
+      const content = $('#doc-content').value.trim();
+      if (!title || !content) {
+        showToast('Vui lòng nhập tiêu đề và nội dung tài liệu.', 'error');
+        return;
+      }
+
+      if (state.editingDocId) {
+        await api(`/api/knowledge/docs/${state.editingDocId}`, {
+          method: 'POST',
+          body: JSON.stringify({ title, category, priority, content }),
+        });
+        showToast('Đã cập nhật tài liệu — AI đã tự học nội dung mới!', 'success');
+      } else {
+        await api('/api/knowledge/docs', {
+          method: 'POST',
+          body: JSON.stringify({
+            title,
+            category,
+            priority,
+            content,
+            fileName: file ? file.name : null,
+          }),
+        });
+        showToast('Đã lưu tài liệu mới — AI đã tự cập nhật ngay lập tức!', 'success');
+      }
+      resetDocForm();
+      await Promise.all([loadKnowledgeDocs(), loadStatus()]);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#doc-search')?.addEventListener('input', (e) => {
+    state.docSearch = e.target.value;
+    renderKnowledgeDocs();
   });
 
   $('#login-form').addEventListener('submit', async (e) => {
@@ -1540,6 +1787,10 @@ function setupSse() {
     void loadMediaAssets();
   });
 
+  es.addEventListener('knowledge_updated', () => {
+    void loadKnowledgeDocs();
+  });
+
   es.addEventListener('conversation_deleted', (e) => {
     try {
       const data = JSON.parse(e.data);
@@ -1561,7 +1812,7 @@ async function startAuthorizedSession() {
   if (state.appStatus?.realtimeMode !== 'polling') {
     setupSse();
   }
-  const tasks = [loadConversations(), loadFaqs(), loadMediaAssets(), loadKnowledgeInfo()];
+  const tasks = [loadConversations(), loadFaqs(), loadMediaAssets(), loadKnowledgeDocs(), loadKnowledgeInfo()];
   if (!state.authEnabled || state.currentUser?.role === 'admin') {
     tasks.push(loadUsers(), loadAdminBridgeConfig());
   }
@@ -1577,9 +1828,13 @@ async function startAuthorizedSession() {
       try {
         const prevSelected = state.conversations.find((c) => c.id === state.selectedConvId);
         const prevMediaCount = state.mediaAssets.length;
+        const prevActiveDocCount = state.knowledgeDocs.filter((d) => d.isActive).length;
         await Promise.all([loadStatus(), loadConversations()]);
         if ((state.appStatus?.stats?.mediaCount ?? prevMediaCount) !== prevMediaCount) {
           await loadMediaAssets();
+        }
+        if ((state.appStatus?.stats?.knowledgeDocCount ?? prevActiveDocCount) !== prevActiveDocCount) {
+          await loadKnowledgeDocs();
         }
         const nextSelected = state.conversations.find((c) => c.id === state.selectedConvId);
         if (
