@@ -4,7 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../src/config.js';
-import { closeDatabase, convertPlaceholdersToPg, initDatabase } from '../src/db/database.js';
+import {
+  closeDatabase,
+  convertPlaceholdersToPg,
+  initDatabase,
+  preparePgConnectionConfig,
+} from '../src/db/database.js';
 import { repository } from '../src/db/repository.js';
 import { getKnowledgeSummary, loadKnowledgeBase } from '../src/ai/knowledge.js';
 import {
@@ -37,11 +42,19 @@ async function run() {
     assert.ok(markdown.includes('Clarification 25/11'), 'Should include 25-Nov clarifications');
     assert.ok(markdown.includes('USD 200'), 'Should include international fee info');
 
-    // 2. Database initialization & PostgreSQL placeholder helper check
+    // 2. Database initialization & PostgreSQL placeholder/SSL helper check
     assert.equal(
       convertPlaceholdersToPg("SELECT * FROM users WHERE a = ? AND b = 'what?' AND c = ?"),
       "SELECT * FROM users WHERE a = $1 AND b = 'what?' AND c = $2",
     );
+    const supaPg = preparePgConnectionConfig(
+      'postgres://postgres.abc:pass@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?sslmode=require',
+      true,
+    );
+    assert.equal(supaPg.connectionString.includes('sslmode='), false);
+    assert.deepEqual(supaPg.ssl, { rejectUnauthorized: false });
+    const localPg = preparePgConnectionConfig('postgres://postgres:pass@localhost:5432/db', true);
+    assert.equal(localPg.ssl, undefined);
     await initDatabase(tmpDb);
     await repository.setKv('smoke_test_kv', { ok: true, count: 42 }, 10_000);
     const kvVal = await repository.getKv<{ ok: boolean; count: number }>('smoke_test_kv');

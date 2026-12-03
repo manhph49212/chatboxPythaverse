@@ -235,10 +235,32 @@ CREATE TABLE IF NOT EXISTS app_kv (
 );
 `;
 
-function shouldUseSsl(connectionString: string): boolean {
-  if (!config.databaseSsl) return false;
+function shouldUseSsl(connectionString: string, databaseSsl = config.databaseSsl): boolean {
+  if (!databaseSsl) return false;
   if (/localhost|127\.0\.0\.1/i.test(connectionString)) return false;
   return true;
+}
+
+export function preparePgConnectionConfig(
+  rawUrl: string,
+  databaseSsl = config.databaseSsl,
+): { connectionString: string; ssl: { rejectUnauthorized: false } | undefined } {
+  const useSsl = shouldUseSsl(rawUrl, databaseSsl);
+  let connectionString = rawUrl.trim();
+  if (useSsl) {
+    try {
+      const parsed = new URL(connectionString);
+      parsed.searchParams.delete('sslmode');
+      parsed.searchParams.delete('uselibpqcompat');
+      connectionString = parsed.toString();
+    } catch {
+      // Keep original connectionString if URL parsing fails
+    }
+  }
+  return {
+    connectionString,
+    ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+  };
 }
 
 /**
@@ -298,12 +320,13 @@ export async function initDatabase(customDbPath?: string): Promise<void> {
       return initPromise;
     }
     initPromise = (async () => {
+      const pgConfig = preparePgConnectionConfig(config.databaseUrl, config.databaseSsl);
       const pool = new Pool({
-        connectionString: config.databaseUrl,
+        connectionString: pgConfig.connectionString,
         max: config.isServerless ? 3 : 10,
         idleTimeoutMillis: 10_000,
         connectionTimeoutMillis: 10_000,
-        ssl: shouldUseSsl(config.databaseUrl) ? { rejectUnauthorized: false } : undefined,
+        ssl: pgConfig.ssl,
       });
       await pool.query(POSTGRES_SCHEMA_SQL);
       pgPool = pool;
@@ -316,6 +339,12 @@ export async function initDatabase(customDbPath?: string): Promise<void> {
       throw err;
     }
     return;
+  }
+
+  if (!customDbPath && config.isServerless) {
+    throw new Error(
+      'Chưa cấu hình DATABASE_URL (hoặc POSTGRES_URL) trên Vercel. Hãy vào Vercel → Settings → Environment Variables, thêm DATABASE_URL là chuỗi Supabase Transaction pooler (cổng 6543) rồi bấm Redeploy.',
+    );
   }
 
   const targetPath = customDbPath ?? config.dbPath;

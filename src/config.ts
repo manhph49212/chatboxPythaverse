@@ -24,7 +24,14 @@ export const config = {
   allowUnsignedWebhooks: process.env.ALLOW_UNSIGNED_WEBHOOKS === 'true',
   bridgeApiKey: (process.env.BRIDGE_API_KEY ?? '').trim(),
   corsAllowedOrigins: parseList(process.env.CORS_ALLOWED_ORIGINS, []),
-  databaseUrl: (process.env.DATABASE_URL ?? process.env.SUPABASE_DB_URL ?? '').trim(),
+  databaseUrl: (
+    process.env.DATABASE_URL ??
+    process.env.POSTGRES_URL ??
+    process.env.POSTGRES_PRISMA_URL ??
+    process.env.SUPABASE_DB_URL ??
+    process.env.POSTGRES_URL_NON_POOLING ??
+    ''
+  ).trim(),
   databaseSsl: process.env.DATABASE_SSL !== 'false',
   isServerless: Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME),
   vercelUrl: (process.env.VERCEL_URL ?? '').trim(),
