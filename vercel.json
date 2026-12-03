@@ -1,8 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "functions": {
-    "src/server.ts": {
-      "includeFiles": "knowledge/**"
+    "dist/server.js": {
+      "includeFiles": "{knowledge,public}/**"
     }
   }
 }
