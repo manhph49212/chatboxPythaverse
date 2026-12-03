@@ -1,4 +1,5 @@
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
@@ -28,11 +29,23 @@ function isAllowedOrigin(origin: string): boolean {
   return false;
 }
 
-export async function createApp(options?: { dbPath?: string }) {
-  await initDatabase(options?.dbPath);
-  loadKnowledgeBase();
-  await ensureSessionSecret();
-  await ensureDefaultAdminUser();
+export function buildExpressApp(options?: { dbPath?: string }) {
+  let initPromise: Promise<void> | null = null;
+
+  const ensureInitialized = () => {
+    if (!initPromise) {
+      initPromise = (async () => {
+        await initDatabase(options?.dbPath);
+        loadKnowledgeBase();
+        await ensureSessionSecret();
+        await ensureDefaultAdminUser();
+      })().catch((err) => {
+        initPromise = null;
+        throw err;
+      });
+    }
+    return initPromise;
+  };
 
   const app = express();
   app.set('trust proxy', 1);
@@ -60,6 +73,12 @@ export async function createApp(options?: { dbPath?: string }) {
     }),
   );
 
+  app.use((_req, _res, next) => {
+    void ensureInitialized()
+      .then(() => next())
+      .catch(next);
+  });
+
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true, uptimeSec: Math.round(process.uptime()), storage: getDatabaseInfo() });
   });
@@ -82,6 +101,12 @@ export async function createApp(options?: { dbPath?: string }) {
     res.status(500).json({ ok: false, error: message });
   });
 
+  return { app, ensureInitialized };
+}
+
+export async function createApp(options?: { dbPath?: string }) {
+  const { app, ensureInitialized } = buildExpressApp(options);
+  await ensureInitialized();
   return app;
 }
 
@@ -90,8 +115,8 @@ const isMainEntry =
 
 if (isMainEntry) {
   createApp()
-    .then((app) => {
-      app.listen(config.port, () => {
+    .then((runningApp) => {
+      runningApp.listen(config.port, () => {
         console.log(`Pythaverse AIROC 2026 HITL Chatbox running at http://localhost:${config.port}`);
         console.log(
           `AI Engine: ${config.gemini.apiKey ? `Google Gemini (${config.gemini.model})` : 'Local Fallback Demo Mode (set GEMINI_API_KEY in .env for Gemini)'}`,
@@ -103,3 +128,6 @@ if (isMainEntry) {
       process.exit(1);
     });
 }
+
+const app = buildExpressApp().app;
+export default app;

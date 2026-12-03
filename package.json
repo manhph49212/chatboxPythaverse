@@ -4,9 +4,7 @@
   "description": "Omnichannel Human-in-the-Loop (Approval) Chatbot for Pythaverse & AIROC 2026 (Messenger, WhatsApp, Telegram, Simulator)",
   "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
+  "main": "src/server.ts",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
