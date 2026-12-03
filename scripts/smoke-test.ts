@@ -754,6 +754,204 @@ async function run() {
       });
       assert.equal(delMediaRes.status, 200);
 
+      // 14. Sync ordering, sidebar-to-snapshot reconciliation, scroll-up protection & Admin delete
+      const sbSeedRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'order_test_1',
+          displayName: 'Phụ huynh Order Test',
+          syncMode: 'sidebar_preview',
+          messages: [
+            {
+              externalMessageId: 'ext_sb_order_1',
+              role: 'parent',
+              text: 'Chào shop, cho mình hỏi về lịch thi...',
+              timestampMs: Date.now() - 500,
+            },
+          ],
+        }),
+      });
+      assert.equal(sbSeedRes.status, 200);
+      const sbSeedJson = (await sbSeedRes.json()) as { conversationId: number; ingestedCount: number };
+      assert.equal(sbSeedJson.ingestedCount, 1);
+
+      const snapshotSyncRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'order_test_1',
+          displayName: 'Phụ huynh Order Test',
+          syncMode: 'thread_snapshot',
+          isNearBottom: true,
+          messages: [
+            {
+              externalMessageId: 'ext_messenger_order_test_1_old1',
+              role: 'parent',
+              text: 'Xin chào trung tâm.',
+            },
+            {
+              externalMessageId: 'ext_messenger_order_test_1_old2',
+              role: 'staff',
+              text: 'Chào phụ huynh, bên em hỗ trợ ngay ạ.',
+            },
+            {
+              externalMessageId: 'ext_messenger_order_test_1_latest',
+              role: 'parent',
+              text: 'Chào shop, cho mình hỏi về lịch thi AIROC 2026 chi tiết nhé!',
+            },
+          ],
+        }),
+      });
+      assert.equal(snapshotSyncRes.status, 200);
+
+      const orderConvDetail = (await (
+        await fetch(`${baseUrl}/api/conversations/${sbSeedJson.conversationId}`, {
+          headers: { Cookie: sessionCookie },
+        })
+      ).json()) as {
+        conversation: { lastMessagePreview: string | null };
+        messages: Array<{ text: string; direction: string }>;
+      };
+      assert.equal(orderConvDetail.messages.length, 3, 'Must reconcile sidebar preview with snapshot without duplicating newest msg');
+      assert.equal(orderConvDetail.messages[0].text, 'Xin chào trung tâm.');
+      assert.equal(orderConvDetail.messages[1].text, 'Chào phụ huynh, bên em hỗ trợ ngay ạ.');
+      assert.equal(
+        orderConvDetail.messages[2].text,
+        'Chào shop, cho mình hỏi về lịch thi AIROC 2026 chi tiết nhé!',
+      );
+      assert.ok(
+        orderConvDetail.conversation.lastMessagePreview?.includes('lịch thi AIROC 2026 chi tiết'),
+        'lastMessagePreview must keep newest message, not old backfill',
+      );
+
+      // Sending scrolled-up old messages must NOT ingest or overwrite newest
+      const scrolledUpRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'order_test_1',
+          displayName: 'Phụ huynh Order Test',
+          syncMode: 'thread_snapshot',
+          isNearBottom: false,
+          messages: [
+            {
+              externalMessageId: 'ext_messenger_order_test_1_ancient',
+              role: 'parent',
+              text: 'Tin nhắn từ tháng trước.',
+            },
+            {
+              externalMessageId: 'ext_messenger_order_test_1_old1',
+              role: 'parent',
+              text: 'Xin chào trung tâm.',
+            },
+          ],
+        }),
+      });
+      assert.equal(scrolledUpRes.status, 200);
+      const scrolledUpJson = (await scrolledUpRes.json()) as { ingestedCount: number };
+      assert.equal(scrolledUpJson.ingestedCount, 0, 'Scrolled-up older messages must not be appended after newest');
+
+      // Sidebar older vs newer timestamp ordering check
+      const nowOrder = Date.now();
+      await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'thread_older_ts',
+          displayName: 'Phụ huynh Cũ',
+          syncMode: 'sidebar_preview',
+          messages: [
+            {
+              externalMessageId: 'ext_sb_older_1',
+              role: 'parent',
+              text: 'Tin cũ hơn',
+              timestampMs: nowOrder + 5_000,
+            },
+          ],
+        }),
+      });
+      await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'thread_newer_ts',
+          displayName: 'Phụ huynh Mới Nhất',
+          syncMode: 'sidebar_preview',
+          messages: [
+            {
+              externalMessageId: 'ext_sb_newer_1',
+              role: 'parent',
+              text: 'Tin mới nhất',
+              timestampMs: nowOrder + 15_000,
+            },
+          ],
+        }),
+      });
+
+      const listAfterOrder = (await (
+        await fetch(`${baseUrl}/api/conversations`, { headers: { Cookie: sessionCookie } })
+      ).json()) as {
+        conversations: Array<{ externalUserId: string; id: number }>;
+      };
+      const idxNewer = listAfterOrder.conversations.findIndex((c) => c.externalUserId === 'thread_newer_ts');
+      const idxOlder = listAfterOrder.conversations.findIndex((c) => c.externalUserId === 'thread_older_ts');
+      assert.ok(idxNewer !== -1 && idxOlder !== -1 && idxNewer < idxOlder, 'Newer thread must rank above older thread');
+
+      // Thread ending with staff reply must NOT generate pending AI draft
+      const staffLastRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'thread_staff_last',
+          displayName: 'Phụ huynh Đã Trả Lời',
+          syncMode: 'thread_snapshot',
+          isNearBottom: true,
+          messages: [
+            {
+              externalMessageId: 'ext_staff_last_1',
+              role: 'parent',
+              text: 'Shop ơi hỗ trợ mình nhé.',
+            },
+            {
+              externalMessageId: 'ext_staff_last_2',
+              role: 'staff',
+              text: 'Dạ bên em đã hỗ trợ xong rồi ạ.',
+            },
+          ],
+        }),
+      });
+      assert.equal(staffLastRes.status, 200);
+      const staffLastJson = (await staffLastRes.json()) as { conversationId: number; draft: unknown };
+      assert.equal(staffLastJson.draft, null, 'Thread ending with staff message must not return a pending draft');
+      const staffLastDetail = (await (
+        await fetch(`${baseUrl}/api/conversations/${staffLastJson.conversationId}`, {
+          headers: { Cookie: sessionCookie },
+        })
+      ).json()) as { drafts: Array<{ status: string }> };
+      assert.equal(
+        staffLastDetail.drafts.filter((d) => d.status === 'pending').length,
+        0,
+        'No pending draft should exist when staff replied last',
+      );
+
+      // Admin delete conversation works cleanly
+      const delConvRes = await fetch(`${baseUrl}/api/conversations/${sbSeedJson.conversationId}`, {
+        method: 'DELETE',
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(delConvRes.status, 200);
+      const getDeletedConv = await fetch(`${baseUrl}/api/conversations/${sbSeedJson.conversationId}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(getDeletedConv.status, 404);
+
       (config as { bridgeApiKey: string }).bridgeApiKey = prevBridgeKey;
     } finally {
       server.close();

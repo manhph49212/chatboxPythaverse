@@ -3,6 +3,7 @@ import type { Response } from 'express';
 export type RealtimeEventType =
   | 'connected'
   | 'conversation_updated'
+  | 'conversation_deleted'
   | 'message_created'
   | 'draft_created'
   | 'draft_updated'

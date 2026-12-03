@@ -37,7 +37,7 @@ export function clearAllDebounceTimers(): void {
 
 export async function handleIncomingMessage(
   msg: NormalizedIncomingMessage,
-  options?: { immediate?: boolean },
+  options?: { immediate?: boolean; skipDraft?: boolean; isHistoricalBackfill?: boolean },
 ): Promise<{
   deduplicated: boolean;
   conversation: ConversationRecord;
@@ -50,6 +50,8 @@ export async function handleIncomingMessage(
     return { deduplicated: true, conversation: conv, message: existingMsg };
   }
 
+  const isHistorical = Boolean(options?.isHistoricalBackfill);
+  const skipDraft = Boolean(options?.skipDraft) || isHistorical;
   const timestampIso = new Date(msg.timestampMs || Date.now()).toISOString();
 
   if (msg.isEcho) {
@@ -61,19 +63,24 @@ export async function handleIncomingMessage(
       threadUrl: msg.threadUrl ?? null,
       preview: msg.text.slice(0, 140),
       incrementUnread: false,
+      updatedAt: timestampIso,
+      skipTouch: isHistorical,
     });
 
-    const pendingTimer = debounceTimers.get(conversation.id);
-    if (pendingTimer) {
-      clearTimeout(pendingTimer);
-      debounceTimers.delete(conversation.id);
-    }
+    let cancelled: DraftRecord[] = [];
+    if (!isHistorical) {
+      const pendingTimer = debounceTimers.get(conversation.id);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        debounceTimers.delete(conversation.id);
+      }
 
-    const cancelled = await repository.markPendingDraftsStatus(
-      conversation.id,
-      'cancelled_by_native_reply',
-      'Tự động hủy do nhân sự đã trả lời trực tiếp trên ứng dụng gốc.',
-    );
+      cancelled = await repository.markPendingDraftsStatus(
+        conversation.id,
+        'cancelled_by_native_reply',
+        'Tự động hủy do nhân sự đã trả lời trực tiếp trên ứng dụng gốc.',
+      );
+    }
 
     const savedMsg = await repository.insertMessage({
       conversationId: conversation.id,
@@ -83,6 +90,7 @@ export async function handleIncomingMessage(
       externalMessageId: msg.externalMessageId,
       metadata: { echoMetadata: msg.echoMetadata ?? null },
       createdAt: timestampIso,
+      skipConversationTouch: isHistorical,
     });
 
     const refreshedConv = (await repository.getConversationById(conversation.id))!;
@@ -119,9 +127,11 @@ export async function handleIncomingMessage(
     simulatedChannel: msg.simulatedChannel ?? null,
     threadUrl: msg.threadUrl ?? null,
     parentProfile: combinedProfile,
-    inboundAt: timestampIso,
+    inboundAt: isHistorical ? null : timestampIso,
     preview: messageText.slice(0, 140),
-    incrementUnread: true,
+    incrementUnread: !isHistorical,
+    updatedAt: timestampIso,
+    skipTouch: isHistorical,
   });
 
   const savedMsg = await repository.insertMessage({
@@ -132,13 +142,17 @@ export async function handleIncomingMessage(
     externalMessageId: msg.externalMessageId,
     metadata: Object.keys(inboundMetadata).length > 0 ? inboundMetadata : null,
     createdAt: timestampIso,
+    skipConversationTouch: isHistorical,
   });
 
-  const outdated = await repository.markPendingDraftsStatus(
-    conversation.id,
-    'outdated',
-    'Phụ huynh nhắn thêm tin mới trước khi bản nháp này được duyệt.',
-  );
+  let outdated: DraftRecord[] = [];
+  if (!isHistorical) {
+    outdated = await repository.markPendingDraftsStatus(
+      conversation.id,
+      'outdated',
+      'Phụ huynh nhắn thêm tin mới trước khi bản nháp này được duyệt.',
+    );
+  }
 
   const refreshedConv = (await repository.getConversationById(conversation.id))!;
   broadcastEvent('message_created', { conversationId: conversation.id, message: savedMsg });
@@ -146,6 +160,10 @@ export async function handleIncomingMessage(
     broadcastEvent('draft_updated', { conversationId: conversation.id, draft: d });
   }
   broadcastEvent('conversation_updated', { conversation: refreshedConv });
+
+  if (skipDraft) {
+    return { deduplicated: false, conversation: refreshedConv, message: savedMsg };
+  }
 
   const existingTimer = debounceTimers.get(conversation.id);
   if (existingTimer) {

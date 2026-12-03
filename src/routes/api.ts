@@ -276,6 +276,20 @@ apiRouter.post(
   }),
 );
 
+apiRouter.delete(
+  '/conversations/:id',
+  requireAdmin,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const deleted = await repository.deleteConversation(id);
+    if (!deleted) {
+      throw new HttpError(404, `Không tìm thấy hội thoại #${id}`);
+    }
+    broadcastEvent('conversation_deleted', { conversationId: id });
+    res.json({ ok: true, deletedId: id });
+  }),
+);
+
 apiRouter.post(
   '/drafts/:id/approve',
   requireAuth,
@@ -737,6 +751,50 @@ apiRouter.post(
   }),
 );
 
+function normalizeComparableText(raw: string): string {
+  return raw
+    .replace(/\u200b/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/(\.\.\.|…)+$/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function matchesExistingMessage(
+  existing: MessageRecord,
+  incomingRole: string,
+  incomingText: string,
+  incomingExtId: string,
+): boolean {
+  if (existing.externalMessageId && existing.externalMessageId === incomingExtId) {
+    return true;
+  }
+  const incomingDir = incomingRole === 'staff' ? 'outbound' : 'inbound';
+  if (existing.direction !== incomingDir) {
+    return false;
+  }
+  const existingExtId = existing.externalMessageId || '';
+  const isSidebarPair = existingExtId.startsWith('ext_sb_') || incomingExtId.startsWith('ext_sb_');
+  if (!isSidebarPair && existingExtId && incomingExtId) {
+    // Distinguish explicit repeat occurrences (e.g. _n2) from the first occurrence
+    if (/_n\d+$/.test(incomingExtId) || /_n\d+$/.test(existingExtId)) {
+      return false;
+    }
+  }
+  const a = normalizeComparableText(existing.text);
+  const b = normalizeComparableText(incomingText);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (isSidebarPair) {
+    const shorter = a.length <= b.length ? a : b;
+    const longer = a.length <= b.length ? b : a;
+    if (shorter.length >= 6 && longer.startsWith(shorter)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 apiRouter.post(
   '/bridge/incoming',
   verifyBridgeKey,
@@ -747,12 +805,16 @@ apiRouter.post(
       displayName?: string;
       threadUrl?: string;
       parentProfile?: unknown;
+      syncMode?: 'thread_snapshot' | 'sidebar_preview';
+      isNearBottom?: boolean;
+      forceResync?: boolean;
       messages?: Array<{
         externalMessageId?: string;
         role?: string;
         text?: string;
         imageDataUrl?: string;
         images?: unknown[];
+        timestampMs?: number;
       }>;
       immediate?: boolean;
     };
@@ -777,8 +839,15 @@ apiRouter.post(
     const baseNow = Date.now();
     const bridgeProfile = sanitizeParentProfile(body.parentProfile);
 
-    for (let i = 0; i < incomingList.length; i += 1) {
-      const item = incomingList[i];
+    const cleanedList: Array<{
+      extId: string;
+      role: 'parent' | 'staff';
+      text: string;
+      images: IncomingImagePayload[];
+      timestampMs?: number;
+    }> = [];
+
+    for (const item of incomingList) {
       const images = collectInboundImages(item?.images, item?.imageDataUrl);
       const text = (item?.text ?? '').trim() || (images.length > 0 ? '[Phụ huynh gửi hình ảnh]' : '');
       const extId = (item?.externalMessageId ?? '').trim();
@@ -786,8 +855,34 @@ apiRouter.post(
         skippedCount += 1;
         continue;
       }
+      cleanedList.push({
+        extId,
+        role: item?.role === 'staff' ? 'staff' : 'parent',
+        text,
+        images,
+        timestampMs:
+          typeof item?.timestampMs === 'number' && Number.isFinite(item.timestampMs) && item.timestampMs > 0
+            ? item.timestampMs
+            : undefined,
+      });
+    }
 
-      const isLast = i === incomingList.length - 1;
+    if (cleanedList.length === 0) {
+      res.status(200).json({ ok: true, conversationId: null, ingestedCount: 0, skippedCount, draft: null });
+      return;
+    }
+
+    const existingConv = await repository.findConversationByExternalUser('extension', threadId);
+    const existingMessages = existingConv ? await repository.listMessages(existingConv.id, 60) : [];
+    const mode =
+      body.syncMode ??
+      (cleanedList.length === 1 && cleanedList[0].extId.startsWith('ext_sb_') ? 'sidebar_preview' : 'thread_snapshot');
+
+    const ingestItem = async (
+      item: (typeof cleanedList)[number],
+      timestampMs: number,
+      opts: { immediate?: boolean; skipDraft?: boolean; isHistoricalBackfill?: boolean },
+    ) => {
       const result = await handleIncomingMessage(
         {
           channel: 'extension',
@@ -796,38 +891,167 @@ apiRouter.post(
           displayName,
           threadUrl: body.threadUrl ?? null,
           parentProfile: bridgeProfile,
-          text,
-          images,
-          externalMessageId: extId,
-          timestampMs: baseNow - (incomingList.length - 1 - i) * 500,
+          text: item.text,
+          images: item.images,
+          externalMessageId: item.extId,
+          timestampMs,
           isEcho: item.role === 'staff',
           echoMetadata: 'extension_dom_sync',
         },
-        {
-          immediate: isLast ? (body.immediate ?? true) : false,
-        },
+        opts,
       );
-
       lastResult = result;
       if (result.deduplicated) {
         skippedCount += 1;
       } else {
         ingestedCount += 1;
       }
+    };
+
+    if (mode === 'sidebar_preview') {
+      const recentSlice = existingMessages.slice(-6);
+      for (let i = 0; i < cleanedList.length; i += 1) {
+        const item = cleanedList[i];
+        const isLast = i === cleanedList.length - 1;
+        if (recentSlice.some((em) => matchesExistingMessage(em, item.role, item.text, item.extId))) {
+          skippedCount += 1;
+          continue;
+        }
+        await ingestItem(
+          item,
+          item.timestampMs ?? baseNow - (cleanedList.length - 1 - i) * 500,
+          {
+            skipDraft: !isLast,
+            immediate: isLast ? (body.immediate ?? true) : false,
+          },
+        );
+      }
+    } else if (existingMessages.length > 0) {
+      let lastKnownIdx = -1;
+      const matchedByIdx = new Map<number, MessageRecord>();
+      for (let i = 0; i < cleanedList.length; i += 1) {
+        const item = cleanedList[i];
+        const matched =
+          existingMessages.find((em) => em.externalMessageId === item.extId) ||
+          existingMessages.find((em) => matchesExistingMessage(em, item.role, item.text, item.extId));
+        if (matched) {
+          lastKnownIdx = i;
+          matchedByIdx.set(i, matched);
+        }
+      }
+
+      if (lastKnownIdx >= 0) {
+        const earliestExistingMs = existingMessages.reduce(
+          (min, m) => Math.min(min, Date.parse(m.createdAt) || baseNow),
+          baseNow,
+        );
+        const canBackfillInitialHistory = existingMessages.length <= 2;
+
+        for (let i = 0; i <= lastKnownIdx; i += 1) {
+          const item = cleanedList[i];
+          const matched = matchedByIdx.get(i);
+          if (matched) {
+            if (matched.externalMessageId?.startsWith('ext_sb_') && !item.extId.startsWith('ext_sb_')) {
+              await repository.upgradeMessageFromSidebarPreview(matched.id, item.text, item.extId);
+            }
+            skippedCount += 1;
+          } else if (canBackfillInitialHistory && i < lastKnownIdx) {
+            await ingestItem(
+              item,
+              earliestExistingMs - (lastKnownIdx - i) * 1000,
+              { skipDraft: true, isHistoricalBackfill: true },
+            );
+          } else {
+            skippedCount += 1;
+          }
+        }
+
+        const newTail = cleanedList.slice(lastKnownIdx + 1);
+        if (newTail.length === 0) {
+          const updatedConv = await repository.upsertConversation({
+            channel: 'extension',
+            externalUserId: threadId,
+            displayName,
+            simulatedChannel: platform,
+            threadUrl: body.threadUrl ?? null,
+            parentProfile: bridgeProfile,
+            skipTouch: true,
+          });
+          broadcastEvent('conversation_updated', { conversation: updatedConv });
+          res.status(200).json({
+            ok: true,
+            conversationId: updatedConv.id,
+            ingestedCount,
+            skippedCount,
+            draft: null,
+          });
+          return;
+        }
+
+        for (let k = 0; k < newTail.length; k += 1) {
+          const item = newTail[k];
+          const isLast = k === newTail.length - 1;
+          await ingestItem(
+            item,
+            item.timestampMs ?? baseNow - (newTail.length - 1 - k) * 500,
+            {
+              skipDraft: !isLast,
+              immediate: isLast ? (body.immediate ?? true) : false,
+            },
+          );
+        }
+      } else if (body.isNearBottom === false) {
+        skippedCount += cleanedList.length;
+        res.status(200).json({
+          ok: true,
+          conversationId: existingConv!.id,
+          ingestedCount: 0,
+          skippedCount,
+          draft: null,
+        });
+        return;
+      } else {
+        for (let i = 0; i < cleanedList.length; i += 1) {
+          const item = cleanedList[i];
+          const isLast = i === cleanedList.length - 1;
+          await ingestItem(
+            item,
+            item.timestampMs ?? baseNow - (cleanedList.length - 1 - i) * 500,
+            {
+              skipDraft: !isLast,
+              immediate: isLast ? (body.immediate ?? true) : false,
+            },
+          );
+        }
+      }
+    } else {
+      for (let i = 0; i < cleanedList.length; i += 1) {
+        const item = cleanedList[i];
+        const isLast = i === cleanedList.length - 1;
+        await ingestItem(
+          item,
+          item.timestampMs ?? baseNow - (cleanedList.length - 1 - i) * 500,
+          {
+            skipDraft: !isLast,
+            immediate: isLast ? (body.immediate ?? true) : false,
+          },
+        );
+      }
     }
 
+    const finalRes = lastResult as Awaited<ReturnType<typeof handleIncomingMessage>> | null;
     if (ingestedCount > 0) {
       console.log(
-        `[Bridge] Synced ${ingestedCount} new msg(s) from ${platform} (${displayName}) -> conv #${lastResult?.conversation.id}`,
+        `[Bridge] Synced ${ingestedCount} new msg(s) from ${platform} (${displayName}) -> conv #${finalRes?.conversation.id ?? existingConv?.id}`,
       );
     }
 
     res.status(200).json({
       ok: true,
-      conversationId: lastResult?.conversation.id ?? null,
+      conversationId: finalRes?.conversation.id ?? existingConv?.id ?? null,
       ingestedCount,
       skippedCount,
-      draft: lastResult?.draft ?? null,
+      draft: finalRes?.draft ?? null,
     });
   }),
 );

@@ -345,6 +345,33 @@
     };
   }
 
+  function findChatScrollContainer(shadowHost, root, colLeft, colRight, colBottom) {
+    const scope = root || document.body;
+    const candidates = Array.from(scope.querySelectorAll('div, section, main'));
+    if (root && root !== document.body) {
+      candidates.unshift(root);
+    }
+    let best = null;
+    let bestArea = 0;
+    for (const el of candidates) {
+      if (shadowHost && shadowHost.contains(el)) continue;
+      if (!isVisible(el)) continue;
+      if (el.scrollHeight <= el.clientHeight + 30) continue;
+      const st = window.getComputedStyle(el);
+      if (!/(auto|scroll)/.test(st.overflowY)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height < 160 || r.width < 200) continue;
+      if (r.right < colLeft + 80 || r.left > colRight - 80) continue;
+      if (r.top > colBottom - 80) continue;
+      const area = r.width * r.height;
+      if (area > bestArea) {
+        bestArea = area;
+        best = el;
+      }
+    }
+    return best;
+  }
+
   function extractChatContext(shadowHost) {
     const info = detectPlatformInfo();
     const composer = findActiveComposer(shadowHost);
@@ -356,7 +383,13 @@
     const colLeft = composerRect ? composerRect.left - 45 : window.innerWidth * 0.24;
     const colRight = composerRect ? composerRect.right + 45 : window.innerWidth * 0.82;
     const colBottom = composerRect ? composerRect.top + 8 : window.innerHeight - 60;
+    const rootRect = root.getBoundingClientRect();
+    const colTop = Math.min(Math.max(105, rootRect.top + 48), Math.max(56, colBottom - 80));
     const colWidth = Math.max(colRight - colLeft, 240);
+
+    const scroller = findChatScrollContainer(shadowHost, root, colLeft, colRight, colBottom);
+    const isNearBottom =
+      !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 220;
 
     const selectorCandidates = [];
     if (info.key === 'whatsapp') {
@@ -376,8 +409,10 @@
     }
 
     const foundTexts = [];
-    const seen = new Set();
+    const seenSlots = new Set();
     const scanRoot = document.body;
+    const noiseRe =
+      /^(\d{1,2}:\d{2}(\s?(AM|PM))?|\d+\s?(phút|giờ|ngày|tuần|m|h|d|w)|Hôm nay|Hôm qua|Today|Yesterday|Thứ (Hai|Ba|Tư|Năm|Sáu|Bảy)|Chủ Nhật|T[2-7]|CN|Thg\s?\d+|Tháng\s?\d+|\d{1,2}\/\d{1,2}(\/\d{2,4})?|Đã xem|Đã gửi|Đang nhập|Delivered|Seen|Sent|Đang hoạt động|Active now|Bạn đã gửi.*|You sent.*|Chỉnh sửa|Thu hồi|Trả lời|Reply|Gửi|Send)$/i;
 
     for (const sel of selectorCandidates) {
       const nodes = Array.from(scanRoot.querySelectorAll(sel));
@@ -389,7 +424,7 @@
         const rect = node.getBoundingClientRect();
         if (rect.width < 18 || rect.height < 12) continue;
         if (rect.left < colLeft || rect.right > colRight) continue;
-        if (rect.top < 56 || rect.bottom > colBottom) continue;
+        if (rect.top < colTop || rect.bottom > colBottom) continue;
 
         const hasChildTextEl = node.querySelector('[dir="auto"], .selectable-text');
         if (hasChildTextEl && hasChildTextEl !== node) continue;
@@ -397,16 +432,15 @@
         const txt = cleanMessageText(node.innerText || node.textContent || '');
         if (!txt || txt.length < 2 || txt.length > 2000) continue;
         if (txt === identity.displayName) continue;
-        if (/^(\d{1,2}:\d{2}(\s?(AM|PM))?|\d+\s?(phút|giờ|ngày|m|h|d)|Đã xem|Seen|Sent|Đang hoạt động|Trả lời|Reply|Gửi|Send)$/i.test(txt)) {
-          continue;
-        }
-        if (seen.has(txt)) continue;
-        seen.add(txt);
+        if (noiseRe.test(txt)) continue;
 
         const relCenter = (rect.left + rect.width / 2 - colLeft) / colWidth;
         const role = relCenter > 0.56 ? 'staff' : 'parent';
-        const externalMessageId = `ext_${identity.platformKey}_${identity.threadId}_${simpleHash(`${role}:${txt}`)}`;
-        foundTexts.push({ role, text: txt, externalMessageId, top: rect.top });
+        const slotKey = `${Math.round(rect.top / 8)}:${role}:${txt}`;
+        if (seenSlots.has(slotKey)) continue;
+        seenSlots.add(slotKey);
+
+        foundTexts.push({ role, text: txt, top: rect.top });
       }
       if (foundTexts.length >= 2) break;
     }
@@ -423,7 +457,7 @@
       const rect = img.getBoundingClientRect();
       if (rect.width < 60 || rect.height < 60) continue;
       if (rect.left < colLeft || rect.right > colRight) continue;
-      if (rect.top < 56 || rect.bottom > colBottom) continue;
+      if (rect.top < colTop || rect.bottom > colBottom) continue;
 
       // Skip circular profile avatars
       const br = window.getComputedStyle(img).borderRadius || '';
@@ -452,8 +486,26 @@
       });
     }
 
-    const combined = [...foundTexts, ...foundImages.slice(-2)].sort((a, b) => a.top - b.top);
-    const recent = combined.slice(-8).map(({ top: _t, ...rest }) => rest);
+    const sortedCombined = [...foundTexts, ...foundImages.slice(-3)]
+      .sort((a, b) => a.top - b.top)
+      .slice(-15);
+
+    const occCounts = new Map();
+    const recent = sortedCombined.map(({ top: _t, externalMessageId: preId, ...rest }) => {
+      if (preId) {
+        return { ...rest, externalMessageId: preId };
+      }
+      const baseKey = `${rest.role}:${rest.text}`;
+      const occ = (occCounts.get(baseKey) || 0) + 1;
+      occCounts.set(baseKey, occ);
+      const hash = simpleHash(baseKey);
+      const externalMessageId =
+        occ === 1
+          ? `ext_${identity.platformKey}_${identity.threadId}_${hash}`
+          : `ext_${identity.platformKey}_${identity.threadId}_${hash}_n${occ}`;
+      return { ...rest, externalMessageId };
+    });
+
     const lastParent = [...recent].reverse().find((m) => m.role === 'parent') || recent[recent.length - 1];
 
     return {
@@ -462,6 +514,7 @@
       platform: identity.platformLabel,
       questionText: lastParent ? lastParent.text : '',
       messages: recent,
+      isNearBottom,
       source: recent.length > 0 ? 'dom' : 'empty',
     };
   }
@@ -831,11 +884,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.6 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.7 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.6</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.7</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -913,10 +966,12 @@
     let latestContextMessages = [];
     let toastTimer = null;
     const syncedMessageIds = new Set();
+    const lastSentSnapshotByThread = new Map();
     const processedOutboxIds = new Set();
     const seenSidebarPreviews = new Map();
     let sidebarInitialized = false;
     let autoSyncEnabled = true;
+    let isSyncRunning = false;
 
     let lastConnectionOk = true;
 
@@ -931,13 +986,13 @@
     function setConnectionState(ok, errorMsg = '') {
       lastConnectionOk = ok;
       if (!ok) {
-        fabBtn.textContent = '🤖 AIROC v1.6 · ⚠️ Lỗi nối';
+        fabBtn.textContent = '🤖 AIROC v1.7 · ⚠️ Lỗi nối';
         fabBtn.style.background = 'linear-gradient(135deg, #dc2626, #ea580c)';
         syncStatusText.textContent = `🔴 ${errorMsg || 'Chưa nối được Dashboard'}`;
         return;
       }
       fabBtn.style.background = '';
-      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.6 · Auto' : '🤖 AIROC v1.6';
+      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.7 · Auto' : '🤖 AIROC v1.7';
       if (syncStatusText.textContent.startsWith('🔴')) {
         syncStatusText.textContent = autoSyncEnabled
           ? '🟢 Tự động đẩy tin về Dashboard'
@@ -950,7 +1005,7 @@
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
         if (lastConnectionOk) {
-          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.6 · Auto' : '🤖 AIROC v1.6';
+          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.7 · Auto' : '🤖 AIROC v1.7';
           syncStatusText.textContent = autoSyncEnabled
             ? '🟢 Tự động đẩy tin về Dashboard'
             : '⏸️ Đang tắt tự động đồng bộ';
@@ -977,6 +1032,7 @@
         if (nested && nested !== el) continue;
         rows.push(el);
       }
+      rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
       return rows;
     }
 
@@ -1051,11 +1107,26 @@
       const rows = collectSidebarRows();
       if (rows.length === 0) return { pushed: 0, error: null };
 
+      const activeIdentity = extractThreadIdentity(host, findConversationRoot(host));
       const toSync = [];
       let forceCandidates = 0;
+      let rowRank = 0;
+
       for (const row of rows) {
         const parsed = parseSidebarRow(row);
         if (!parsed) continue;
+        const currentRank = rowRank;
+        rowRank += 1;
+
+        const isActiveRow =
+          parsed.threadId === activeIdentity.threadId ||
+          (activeIdentity.displayName &&
+            parsed.displayName.toLowerCase() === activeIdentity.displayName.toLowerCase());
+        if (isActiveRow) {
+          seenSidebarPreviews.set(parsed.threadId, parsed.previewText);
+          continue;
+        }
+
         const prev = seenSidebarPreviews.get(parsed.threadId);
         seenSidebarPreviews.set(parsed.threadId, parsed.previewText);
 
@@ -1070,11 +1141,12 @@
 
         if (!shouldPush) continue;
         const extId = `ext_sb_${info.key}_${parsed.threadId}_${simpleHash(parsed.previewText)}`;
-        if (syncedMessageIds.has(extId)) continue;
+        if (syncedMessageIds.has(extId) && !forcePush) continue;
 
         toSync.push({
           ...parsed,
           externalMessageId: extId,
+          rank: currentRank,
         });
         if (forcePush && toSync.length >= 5) break;
       }
@@ -1082,7 +1154,10 @@
       sidebarInitialized = true;
       let pushed = 0;
       let lastError = null;
-      for (const item of toSync) {
+      const baseNow = Date.now();
+      const ordered = [...toSync].reverse();
+
+      for (const item of ordered) {
         const res = await sendRuntimeMessage({
           type: 'BRIDGE_SYNC_INCOMING',
           payload: {
@@ -1090,11 +1165,13 @@
             threadId: item.threadId,
             displayName: item.displayName,
             threadUrl: item.threadUrl,
+            syncMode: 'sidebar_preview',
             messages: [
               {
                 externalMessageId: item.externalMessageId,
                 role: 'parent',
                 text: item.previewText,
+                timestampMs: baseNow - item.rank * 2000,
               },
             ],
             immediate: true,
@@ -1124,12 +1201,15 @@
         return { ingested: 0, alreadySynced: false, empty: true, error: null };
       }
 
-      const unsynced = ctx.messages.filter((m) => !syncedMessageIds.has(m.externalMessageId));
-      if (unsynced.length === 0) {
+      if (!ctx.isNearBottom && !forceReport) {
+        return { ingested: 0, alreadySynced: true, empty: false, skippedScrolledUp: true, error: null };
+      }
+
+      const snapshotKey = ctx.messages.map((m) => m.externalMessageId).join('|');
+      if (!forceReport && lastSentSnapshotByThread.get(ctx.threadId) === snapshotKey) {
         return { ingested: 0, alreadySynced: true, empty: false, error: null };
       }
 
-      // Only auto-push if there's at least one unsynced message (usually parent question)
       const res = await sendRuntimeMessage({
         type: 'BRIDGE_SYNC_INCOMING',
         payload: {
@@ -1138,14 +1218,18 @@
           displayName: ctx.displayName,
           threadUrl: ctx.threadUrl,
           parentProfile: ctx.parentProfile,
-          messages: unsynced,
+          syncMode: 'thread_snapshot',
+          isNearBottom: ctx.isNearBottom,
+          forceResync: forceReport,
+          messages: ctx.messages,
           immediate: true,
         },
       });
 
       if (res.ok) {
         setConnectionState(true);
-        for (const m of unsynced) {
+        lastSentSnapshotByThread.set(ctx.threadId, snapshotKey);
+        for (const m of ctx.messages) {
           syncedMessageIds.add(m.externalMessageId);
         }
         const count = res.data?.ingestedCount ?? 0;
@@ -1212,8 +1296,8 @@
       syncNowBtn.disabled = true;
       syncNowBtn.textContent = '⏳ Đang đẩy...';
       try {
-        const activeRes = await syncActiveThread(true);
         const sbRes = await scanInboxSidebar(true);
+        const activeRes = await syncActiveThread(true);
         const total = (activeRes?.ingested || 0) + (sbRes?.pushed || 0);
         if (activeRes?.error || sbRes?.error) {
           showLocalToast(activeRes?.error || sbRes?.error);
@@ -1452,8 +1536,14 @@
     let lastObservedUrl = location.href;
 
     async function runAllAutoSync() {
-      await syncActiveThread(false);
-      await scanInboxSidebar();
+      if (isSyncRunning) return;
+      isSyncRunning = true;
+      try {
+        await scanInboxSidebar();
+        await syncActiveThread(false);
+      } finally {
+        isSyncRunning = false;
+      }
     }
 
     function scheduleAutoSync() {

@@ -21,6 +21,8 @@ const state = {
   sse: null,
   pollStarted: false,
   lastPendingCount: null,
+  lastRenderedConvId: null,
+  lastRenderedMsgCount: 0,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -388,6 +390,8 @@ function renderChatDetail() {
   const manualForm = $('#manual-reply-form');
 
   if (!detail) {
+    state.lastRenderedConvId = null;
+    state.lastRenderedMsgCount = 0;
     header.innerHTML = `<div class="empty-state-inline">Chọn một hội thoại bên trái để xem chi tiết</div>`;
     box.innerHTML = '';
     manualForm.classList.add('hidden');
@@ -395,6 +399,11 @@ function renderChatDetail() {
   }
 
   const { conversation, messages, drafts } = detail;
+  const isSameConv = state.lastRenderedConvId === conversation.id;
+  const prevScrollTop = box.scrollTop;
+  const wasNearBottom = !box.scrollHeight || box.scrollHeight - box.scrollTop - box.clientHeight <= 120;
+  const hasNewMsgs = (messages || []).length !== state.lastRenderedMsgCount;
+
   const p = conversation.parentProfile || {};
   const openOrigLink = conversation.threadUrl
     ? `<a class="btn btn-outline thread-link" href="${esc(conversation.threadUrl)}" target="_blank" rel="noopener">🔗 Mở chat gốc</a>`
@@ -402,6 +411,10 @@ function renderChatDetail() {
   const fbProfileLink = p.profileUrl
     ? `<a class="btn btn-outline thread-link" href="${esc(p.profileUrl)}" target="_blank" rel="noopener">👤 Trang FB</a>`
     : '';
+  const deleteConvBtn =
+    state.currentUser?.role === 'admin'
+      ? `<button id="btn-delete-conv" type="button" class="btn btn-outline" style="padding:5px 9px;font-size:12px;color:#dc2626;border-color:#fecaca;" title="Xóa hội thoại khỏi Dashboard để đồng bộ lại sạch">🗑️ Xóa</button>`
+      : '';
   const chips = [
     p.age ? `<span class="profile-chip">🎂 ${esc(p.age)}</span>` : '',
     p.hometown ? `<span class="profile-chip">📍 ${esc(p.hometown)}</span>` : '',
@@ -425,9 +438,28 @@ function renderChatDetail() {
       <button id="btn-toggle-profile" type="button" class="btn btn-outline" style="padding:5px 9px;font-size:12px;">✏️ Hồ sơ</button>
       ${fbProfileLink}
       ${openOrigLink}
+      ${deleteConvBtn}
       ${channelBadge(conversation)}
     </div>
   `;
+  $('#btn-delete-conv')?.addEventListener('click', async () => {
+    if (!confirm(`Xóa hội thoại "${conversation.displayName}" khỏi Dashboard? Bạn có thể mở lại bên Facebook để đồng bộ sạch từ đầu.`)) {
+      return;
+    }
+    try {
+      await api(`/api/conversations/${conversation.id}`, { method: 'DELETE' });
+      state.selectedConvId = null;
+      state.selectedDetail = null;
+      state.lastRenderedConvId = null;
+      state.lastRenderedMsgCount = 0;
+      renderChatDetail();
+      renderDraftReview();
+      await loadConversations();
+      showToast('Đã xóa hội thoại khỏi Dashboard.', 'info');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
   $('#btn-toggle-profile')?.addEventListener('click', () => {
     const form = $('#profile-editor-form');
     if (!form) return;
@@ -495,7 +527,13 @@ function renderChatDetail() {
     `;
   }
 
-  box.scrollTop = box.scrollHeight;
+  state.lastRenderedConvId = conversation.id;
+  state.lastRenderedMsgCount = (messages || []).length;
+  if (!isSameConv || hasNewMsgs || wasNearBottom) {
+    box.scrollTop = box.scrollHeight;
+  } else {
+    box.scrollTop = prevScrollTop;
+  }
 }
 
 function renderDraftReview() {
@@ -1500,6 +1538,21 @@ function setupSse() {
 
   es.addEventListener('media_updated', () => {
     void loadMediaAssets();
+  });
+
+  es.addEventListener('conversation_deleted', (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data?.conversationId && data.conversationId === state.selectedConvId) {
+        state.selectedConvId = null;
+        state.selectedDetail = null;
+        renderChatDetail();
+        renderDraftReview();
+      }
+    } catch {
+      // ignore
+    }
+    void loadConversations();
   });
 }
 

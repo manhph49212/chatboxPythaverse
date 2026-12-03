@@ -231,6 +231,20 @@ export const repository = {
     return row ? mapMessage(row) : null;
   },
 
+  async findConversationByExternalUser(
+    channel: ChannelType,
+    externalUserId: string,
+  ): Promise<ConversationRecord | null> {
+    const row = await dbQueryOne(
+      `SELECT c.*,
+              (SELECT COUNT(*) FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending') AS pending_draft_count
+       FROM conversations c
+       WHERE c.channel = ? AND c.external_user_id = ?`,
+      [channel, externalUserId],
+    );
+    return row ? mapConversation(row) : null;
+  },
+
   async upsertConversation(input: {
     channel: ChannelType;
     externalUserId: string;
@@ -241,6 +255,8 @@ export const repository = {
     inboundAt?: string | null;
     preview?: string;
     incrementUnread?: boolean;
+    updatedAt?: string;
+    skipTouch?: boolean;
   }): Promise<ConversationRecord> {
     const now = new Date().toISOString();
     const existing = await dbQueryOne(
@@ -258,6 +274,40 @@ export const repository = {
       const existingProfile = parseParentProfile(existing.profile_json);
       const mergedProfile = mergeParentProfile(existingProfile, input.parentProfile, false);
       const profileJson = mergedProfile ? JSON.stringify(mergedProfile) : null;
+
+      if (input.skipTouch) {
+        await dbExecute(
+          `UPDATE conversations
+           SET display_name = ?,
+               simulated_channel = COALESCE(?, simulated_channel),
+               thread_url = COALESCE(?, thread_url),
+               profile_json = ?
+           WHERE id = ?`,
+          [
+            nextDisplayName,
+            input.simulatedChannel ?? null,
+            input.threadUrl ?? null,
+            profileJson,
+            Number(existing.id),
+          ],
+        );
+        return (await this.getConversationById(Number(existing.id)))!;
+      }
+
+      const existingUpdatedAt = existing.updated_at ? String(existing.updated_at) : '';
+      const candidateUpdatedAt = input.updatedAt ?? now;
+      const isNewerTimestamp = !existingUpdatedAt || candidateUpdatedAt >= existingUpdatedAt;
+      const nextUpdatedAt = isNewerTimestamp ? candidateUpdatedAt : existingUpdatedAt;
+      const nextPreview = isNewerTimestamp
+        ? (input.preview ?? (existing.last_message_preview ? String(existing.last_message_preview) : null))
+        : (existing.last_message_preview ? String(existing.last_message_preview) : input.preview ?? null);
+
+      const existingInboundAt = existing.last_inbound_at ? String(existing.last_inbound_at) : '';
+      const nextInboundAt =
+        input.inboundAt && (!existingInboundAt || input.inboundAt >= existingInboundAt)
+          ? input.inboundAt
+          : existingInboundAt || null;
+
       const nextUnread = input.incrementUnread
         ? Number(existing.unread_count ?? 0) + 1
         : Number(existing.unread_count ?? 0);
@@ -267,8 +317,8 @@ export const repository = {
              simulated_channel = COALESCE(?, simulated_channel),
              thread_url = COALESCE(?, thread_url),
              profile_json = ?,
-             last_inbound_at = COALESCE(?, last_inbound_at),
-             last_message_preview = COALESCE(?, last_message_preview),
+             last_inbound_at = ?,
+             last_message_preview = ?,
              unread_count = ?,
              updated_at = ?
          WHERE id = ?`,
@@ -277,10 +327,10 @@ export const repository = {
           input.simulatedChannel ?? null,
           input.threadUrl ?? null,
           profileJson,
-          input.inboundAt ?? null,
-          input.preview ?? null,
+          nextInboundAt,
+          nextPreview,
           nextUnread,
-          now,
+          nextUpdatedAt,
           Number(existing.id),
         ],
       );
@@ -293,6 +343,7 @@ export const repository = {
         ? input.displayName
         : input.parentProfile?.parentName || input.displayName) ||
       `${input.channel}:${input.externalUserId}`;
+    const initialUpdatedAt = input.updatedAt ?? now;
 
     const newId = await dbInsert(
       `INSERT INTO conversations (
@@ -310,7 +361,7 @@ export const repository = {
         input.preview ?? null,
         input.incrementUnread ? 1 : 0,
         now,
-        now,
+        initialUpdatedAt,
       ],
     );
     return (await this.getConversationById(newId))!;
@@ -384,7 +435,7 @@ export const repository = {
          FROM conversations c
          ${whereSql}
        ) sub
-       ORDER BY (CASE WHEN sub.pending_draft_count > 0 THEN 1 ELSE 0 END) DESC, sub.updated_at DESC, sub.id DESC`,
+       ORDER BY sub.updated_at DESC, sub.id DESC`,
       params,
     );
     return rows.map(mapConversation);
@@ -402,6 +453,7 @@ export const repository = {
     externalMessageId?: string | null;
     metadata?: Record<string, unknown> | null;
     createdAt?: string;
+    skipConversationTouch?: boolean;
   }): Promise<MessageRecord> {
     const createdAt = input.createdAt ?? new Date().toISOString();
     const newId = await dbInsert(
@@ -418,11 +470,17 @@ export const repository = {
         createdAt,
       ],
     );
-    await dbExecute('UPDATE conversations SET last_message_preview = ?, updated_at = ? WHERE id = ?', [
-      input.text.slice(0, 140),
-      createdAt,
-      input.conversationId,
-    ]);
+    if (!input.skipConversationTouch) {
+      const convRow = await dbQueryOne('SELECT updated_at FROM conversations WHERE id = ?', [input.conversationId]);
+      const existingUpdatedAt = convRow?.updated_at ? String(convRow.updated_at) : '';
+      if (!existingUpdatedAt || createdAt >= existingUpdatedAt) {
+        await dbExecute('UPDATE conversations SET last_message_preview = ?, updated_at = ? WHERE id = ?', [
+          input.text.slice(0, 140),
+          createdAt,
+          input.conversationId,
+        ]);
+      }
+    }
     const row = await dbQueryOne('SELECT * FROM messages WHERE id = ?', [newId]);
     return mapMessage(row!);
   },
@@ -435,8 +493,8 @@ export const repository = {
   async listMessages(conversationId: number, limit = 100): Promise<MessageRecord[]> {
     const rows = await dbQueryAll(
       `SELECT * FROM (
-        SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?
-      ) sub ORDER BY id ASC`,
+        SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+      ) sub ORDER BY created_at ASC, id ASC`,
       [conversationId, limit],
     );
     return rows.map(mapMessage);
@@ -446,10 +504,45 @@ export const repository = {
     const row = await dbQueryOne(
       `SELECT * FROM messages
        WHERE conversation_id = ? AND direction = 'inbound'
-       ORDER BY id DESC LIMIT 1`,
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
       [conversationId],
     );
     return row ? mapMessage(row) : null;
+  },
+
+  async upgradeMessageFromSidebarPreview(
+    messageId: number,
+    fullText: string,
+    externalMessageId: string,
+  ): Promise<MessageRecord | null> {
+    const existing = await this.getMessageById(messageId);
+    if (!existing) return null;
+    await dbExecute('UPDATE messages SET text = ?, external_message_id = ? WHERE id = ?', [
+      fullText,
+      externalMessageId,
+      messageId,
+    ]);
+    const latestRow = await dbQueryOne(
+      'SELECT id FROM messages WHERE conversation_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
+      [existing.conversationId],
+    );
+    if (latestRow && Number(latestRow.id) === messageId) {
+      await dbExecute('UPDATE conversations SET last_message_preview = ? WHERE id = ?', [
+        fullText.slice(0, 140),
+        existing.conversationId,
+      ]);
+    }
+    return this.getMessageById(messageId);
+  },
+
+  async deleteConversation(conversationId: number): Promise<boolean> {
+    const existing = await this.getConversationById(conversationId);
+    if (!existing) return false;
+    await dbExecute('DELETE FROM bridge_outbox WHERE conversation_id = ?', [conversationId]);
+    await dbExecute('DELETE FROM drafts WHERE conversation_id = ?', [conversationId]);
+    await dbExecute('DELETE FROM messages WHERE conversation_id = ?', [conversationId]);
+    await dbExecute('DELETE FROM conversations WHERE id = ?', [conversationId]);
+    return true;
   },
 
   async markPendingDraftsStatus(
@@ -513,7 +606,6 @@ export const repository = {
         now,
       ],
     );
-    await dbExecute('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, input.conversationId]);
     return (await this.getDraftById(newId))!;
   },
 
