@@ -21,7 +21,7 @@ export function getSessionSecret(useEphemeral = false): string {
   if (cachedSecret) {
     return cachedSecret;
   }
-  if (!useEphemeral) {
+  if (!useEphemeral && !config.isServerless) {
     const secretFile = path.join(config.dataDir, '.session_secret');
     try {
       if (fs.existsSync(secretFile)) {
@@ -44,6 +44,29 @@ export function getSessionSecret(useEphemeral = false): string {
   }
   cachedSecret = crypto.randomBytes(32).toString('hex');
   return cachedSecret;
+}
+
+export async function ensureSessionSecret(): Promise<string> {
+  if (config.auth.sessionSecret.length >= 16) {
+    cachedSecret = config.auth.sessionSecret;
+    return cachedSecret;
+  }
+  if (cachedSecret) {
+    return cachedSecret;
+  }
+  try {
+    const stored = await repository.getKv<{ secret?: string }>('session_secret');
+    if (stored?.secret && stored.secret.length >= 32) {
+      cachedSecret = stored.secret;
+      return stored.secret;
+    }
+    const generated = getSessionSecret(config.isServerless);
+    await repository.setKv('session_secret', { secret: generated });
+    cachedSecret = generated;
+    return generated;
+  } catch {
+    return getSessionSecret(true);
+  }
 }
 
 export function hashPassword(password: string): string {
@@ -174,14 +197,14 @@ export function clearSessionCookie(res: Response, req: Request): void {
   res.setHeader('Set-Cookie', parts.join('; '));
 }
 
-export function ensureDefaultAdminUser(): void {
-  if (repository.countUsers() > 0) {
+export async function ensureDefaultAdminUser(): Promise<void> {
+  if ((await repository.countUsers()) > 0) {
     return;
   }
   const username = config.auth.adminUsername || 'admin';
   const password = config.auth.adminPassword || 'pythaverse2026';
   const displayName = config.auth.adminDisplayName || 'Admin Pythaverse';
-  repository.createUser({
+  await repository.createUser({
     username,
     displayName,
     role: 'admin',
@@ -211,13 +234,20 @@ export function attachCurrentUser(req: AuthenticatedRequest, _res: Response, nex
 
   const cookies = parseCookies(req);
   const payload = verifySessionToken(cookies[SESSION_COOKIE_NAME]);
-  if (payload) {
-    const dbUser = repository.findUserById(payload.uid);
-    if (dbUser && dbUser.active) {
-      req.currentUser = toPublicUser(dbUser);
-    }
+  if (!payload) {
+    next();
+    return;
   }
-  next();
+
+  void repository
+    .findUserById(payload.uid)
+    .then((dbUser) => {
+      if (dbUser && dbUser.active) {
+        req.currentUser = toPublicUser(dbUser);
+      }
+      next();
+    })
+    .catch((err) => next(err));
 }
 
 export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {

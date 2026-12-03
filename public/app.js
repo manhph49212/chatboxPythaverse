@@ -146,12 +146,15 @@ function formatBridgeStatusText(ext) {
   return '🔴 Chưa nhận tín hiệu từ Chrome Extension (hãy tải lại Extension v1.4 và cấu hình Server URL + Bridge Key).';
 }
 
-function renderChannelPills(channels) {
+function renderChannelPills(channels, storage) {
   const chPills = $('#channel-pills');
   const extConnected = Boolean(channels?.extension?.connected);
   const extLabel = extConnected ? 'Extension (Đang nối)' : 'Extension';
+  const dbLabel = storage?.mode === 'supabase-postgres' ? 'Supabase DB' : storage?.label || 'SQLite';
+  const dbOk = storage?.mode === 'supabase-postgres' ? true : Boolean(storage?.persistent);
   chPills.innerHTML = [
     [extLabel, extConnected, true],
+    [dbLabel, dbOk, false],
     ['Messenger API', channels?.messenger?.configured, false],
     ['WhatsApp API', channels?.whatsapp?.configured, false],
     ['Telegram API', channels?.telegram?.configured, false],
@@ -210,7 +213,7 @@ async function loadStatus() {
   }
 
   updatePendingIndicators(data.stats);
-  renderChannelPills(data.channels);
+  renderChannelPills(data.channels, data.storage);
 }
 
 async function loadConversations() {
@@ -1110,8 +1113,11 @@ function setupSse() {
 }
 
 async function startAuthorizedSession() {
-  setupSse();
-  const tasks = [loadStatus(), loadConversations(), loadFaqs(), loadKnowledgeInfo()];
+  await loadStatus();
+  if (state.appStatus?.realtimeMode !== 'polling') {
+    setupSse();
+  }
+  const tasks = [loadConversations(), loadFaqs(), loadKnowledgeInfo()];
   if (!state.authEnabled || state.currentUser?.role === 'admin') {
     tasks.push(loadUsers(), loadAdminBridgeConfig());
   }

@@ -1,58 +1,66 @@
+import { repository } from '../db/repository.js';
 import { broadcastEvent } from './realtime.js';
 import type { ConversationClaim, PublicUser } from '../types.js';
 
 const CLAIM_TTL_MS = 60_000;
+const CLAIM_PREFIX = 'claim:';
 
-interface InternalClaim extends ConversationClaim {
-  expiresAtMs: number;
+function claimKey(conversationId: number): string {
+  return `${CLAIM_PREFIX}${conversationId}`;
 }
 
-const activeClaims = new Map<number, InternalClaim>();
-
-function pruneExpired(now = Date.now()): void {
-  for (const [convId, claim] of activeClaims.entries()) {
-    if (claim.expiresAtMs <= now) {
-      activeClaims.delete(convId);
-    }
+export async function getConversationClaim(conversationId: number): Promise<ConversationClaim | null> {
+  try {
+    const claim = await repository.getKv<ConversationClaim>(claimKey(conversationId));
+    return claim ?? null;
+  } catch {
+    return null;
   }
 }
 
-export function getConversationClaim(conversationId: number): ConversationClaim | null {
-  pruneExpired();
-  const c = activeClaims.get(conversationId);
-  if (!c) return null;
-  return { userId: c.userId, displayName: c.displayName, claimedAt: c.claimedAt };
+export async function listActiveClaims(): Promise<Map<number, ConversationClaim>> {
+  const map = new Map<number, ConversationClaim>();
+  try {
+    const rows = await repository.listKvByPrefix<ConversationClaim>(CLAIM_PREFIX);
+    for (const row of rows) {
+      const convId = Number.parseInt(row.key.slice(CLAIM_PREFIX.length), 10);
+      if (Number.isFinite(convId) && convId > 0) {
+        map.set(convId, row.value);
+      }
+    }
+  } catch {
+    // return empty map if KV unavailable
+  }
+  return map;
 }
 
-export function claimConversation(conversationId: number, user: Pick<PublicUser, 'id' | 'displayName'>): ConversationClaim {
-  pruneExpired();
-  const now = Date.now();
-  const claim: InternalClaim = {
+export async function claimConversation(
+  conversationId: number,
+  user: Pick<PublicUser, 'id' | 'displayName'>,
+): Promise<ConversationClaim> {
+  const claim: ConversationClaim = {
     userId: user.id,
     displayName: user.displayName,
-    claimedAt: new Date(now).toISOString(),
-    expiresAtMs: now + CLAIM_TTL_MS,
+    claimedAt: new Date().toISOString(),
   };
-  activeClaims.set(conversationId, claim);
-  const pub: ConversationClaim = {
-    userId: claim.userId,
-    displayName: claim.displayName,
-    claimedAt: claim.claimedAt,
-  };
-  broadcastEvent('presence_updated', { conversationId, claimedBy: pub });
-  return pub;
+  await repository.setKv(claimKey(conversationId), claim, CLAIM_TTL_MS);
+  broadcastEvent('presence_updated', { conversationId, claimedBy: claim });
+  return claim;
 }
 
-export function releaseConversation(conversationId: number, userId?: number): void {
-  const existing = activeClaims.get(conversationId);
+export async function releaseConversation(conversationId: number, userId?: number): Promise<void> {
+  const existing = await getConversationClaim(conversationId);
   if (!existing) return;
   if (userId !== undefined && existing.userId !== userId) {
     return;
   }
-  activeClaims.delete(conversationId);
+  await repository.deleteKv(claimKey(conversationId));
   broadcastEvent('presence_updated', { conversationId, claimedBy: null });
 }
 
-export function clearAllClaims(): void {
-  activeClaims.clear();
+export async function clearAllClaims(): Promise<void> {
+  const rows = await repository.listKvByPrefix<ConversationClaim>(CLAIM_PREFIX);
+  for (const row of rows) {
+    await repository.deleteKv(row.key);
+  }
 }

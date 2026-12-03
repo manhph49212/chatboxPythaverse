@@ -1,4 +1,5 @@
 import { Router, type Request, type Response } from 'express';
+import { config } from '../config.js';
 import {
   parseMessengerPayload,
   verifyMessengerQuery,
@@ -25,7 +26,7 @@ webhooksRouter.get('/messenger', (req: Request, res: Response) => {
 });
 
 // Facebook Messenger Inbound Events (POST)
-webhooksRouter.post('/messenger', (req: RequestWithRawBody, res: Response) => {
+webhooksRouter.post('/messenger', async (req: RequestWithRawBody, res: Response) => {
   const sig = req.header('x-hub-signature-256');
   if (!verifyMetaSignature(req.rawBody, sig)) {
     res.status(403).json({ error: 'Invalid Meta webhook signature' });
@@ -33,6 +34,18 @@ webhooksRouter.post('/messenger', (req: RequestWithRawBody, res: Response) => {
   }
 
   const events = parseMessengerPayload(req.body);
+  if (config.isServerless) {
+    await Promise.all(
+      events.map((msg) =>
+        handleIncomingMessage(msg, { immediate: true }).catch((err) => {
+          console.error('[Webhook/Messenger] Error processing event:', err);
+        }),
+      ),
+    );
+    res.status(200).send('EVENT_RECEIVED');
+    return;
+  }
+
   res.status(200).send('EVENT_RECEIVED');
 
   for (const msg of events) {
@@ -53,7 +66,7 @@ webhooksRouter.get('/whatsapp', (req: Request, res: Response) => {
 });
 
 // WhatsApp Cloud API Inbound Events (POST)
-webhooksRouter.post('/whatsapp', (req: RequestWithRawBody, res: Response) => {
+webhooksRouter.post('/whatsapp', async (req: RequestWithRawBody, res: Response) => {
   const sig = req.header('x-hub-signature-256');
   if (!verifyMetaSignature(req.rawBody, sig)) {
     res.status(403).json({ error: 'Invalid Meta webhook signature' });
@@ -61,6 +74,18 @@ webhooksRouter.post('/whatsapp', (req: RequestWithRawBody, res: Response) => {
   }
 
   const events = parseWhatsAppPayload(req.body);
+  if (config.isServerless) {
+    await Promise.all(
+      events.map((msg) =>
+        handleIncomingMessage(msg, { immediate: true }).catch((err) => {
+          console.error('[Webhook/WhatsApp] Error processing event:', err);
+        }),
+      ),
+    );
+    res.status(200).send('EVENT_RECEIVED');
+    return;
+  }
+
   res.status(200).send('EVENT_RECEIVED');
 
   for (const msg of events) {
@@ -71,7 +96,7 @@ webhooksRouter.post('/whatsapp', (req: RequestWithRawBody, res: Response) => {
 });
 
 // Telegram Bot Webhook Inbound Events (POST)
-webhooksRouter.post('/telegram', (req: Request, res: Response) => {
+webhooksRouter.post('/telegram', async (req: Request, res: Response) => {
   const secret = req.header('x-telegram-bot-api-secret-token');
   if (!verifyTelegramSecret(secret)) {
     res.status(403).json({ error: 'Invalid Telegram secret token' });
@@ -79,6 +104,18 @@ webhooksRouter.post('/telegram', (req: Request, res: Response) => {
   }
 
   const events = parseTelegramPayload(req.body);
+  if (config.isServerless) {
+    await Promise.all(
+      events.map((msg) =>
+        handleIncomingMessage(msg, { immediate: true }).catch((err) => {
+          console.error('[Webhook/Telegram] Error processing event:', err);
+        }),
+      ),
+    );
+    res.status(200).json({ ok: true });
+    return;
+  }
+
   res.status(200).json({ ok: true });
 
   for (const msg of events) {

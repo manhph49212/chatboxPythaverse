@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from '../src/config.js';
-import { closeDatabase, initDatabase } from '../src/db/database.js';
+import { closeDatabase, convertPlaceholdersToPg, initDatabase } from '../src/db/database.js';
 import { repository } from '../src/db/repository.js';
 import { getKnowledgeSummary, loadKnowledgeBase } from '../src/ai/knowledge.js';
 import {
@@ -37,8 +37,15 @@ async function run() {
     assert.ok(markdown.includes('Clarification 25/11'), 'Should include 25-Nov clarifications');
     assert.ok(markdown.includes('USD 200'), 'Should include international fee info');
 
-    // 2. Database initialization
+    // 2. Database initialization & PostgreSQL placeholder helper check
+    assert.equal(
+      convertPlaceholdersToPg("SELECT * FROM users WHERE a = ? AND b = 'what?' AND c = ?"),
+      "SELECT * FROM users WHERE a = $1 AND b = 'what?' AND c = $2",
+    );
     await initDatabase(tmpDb);
+    await repository.setKv('smoke_test_kv', { ok: true, count: 42 }, 10_000);
+    const kvVal = await repository.getKv<{ ok: boolean; count: number }>('smoke_test_kv');
+    assert.deepEqual(kvVal, { ok: true, count: 42 });
 
     // 3. Incoming parent message -> pending draft, NO outbound sent yet
     const res1 = await handleIncomingMessage(
@@ -59,7 +66,7 @@ async function run() {
     assert.equal(res1.draft.status, 'pending');
     assert.ok(res1.draft.citations.length > 0, 'Draft should include citations');
 
-    let msgs = repository.listMessages(res1.conversation.id);
+    let msgs = await repository.listMessages(res1.conversation.id);
     assert.equal(msgs.length, 1, 'Only inbound parent message should exist before approval');
     assert.equal(msgs[0].direction, 'inbound');
 
@@ -77,7 +84,7 @@ async function run() {
       { immediate: true },
     );
 
-    const oldDraft = repository.getDraftById(res1.draft.id)!;
+    const oldDraft = (await repository.getDraftById(res1.draft.id))!;
     assert.equal(oldDraft.status, 'outdated', 'Old pending draft must become outdated');
     assert.ok(res2.draft, 'New draft must be generated');
     assert.equal(res2.draft.status, 'pending', 'New draft must be pending');
@@ -147,7 +154,7 @@ async function run() {
       isEcho: true,
     });
 
-    const cancelledDraft = repository.getDraftById(res3.draft!.id)!;
+    const cancelledDraft = (await repository.getDraftById(res3.draft!.id))!;
     assert.equal(cancelledDraft.status, 'cancelled_by_native_reply');
 
     // 8. Webhook parsers & Meta signature verification
@@ -235,7 +242,7 @@ async function run() {
     mutableConfig.metaAppSecret = prevSecret;
 
     // 9. Express HTTP server endpoint probe (start, probe, close in-process)
-    closeDatabase();
+    await closeDatabase();
     const app = await createApp({ dbPath: ':memory:' });
     const server = app.listen(0, '127.0.0.1');
     await new Promise<void>((resolve) => server.once('listening', () => resolve()));
@@ -246,6 +253,9 @@ async function run() {
     try {
       const healthRes = await fetch(`${baseUrl}/api/health`);
       assert.equal(healthRes.status, 200);
+      const healthJson = (await healthRes.json()) as { ok: boolean; storage?: { mode: string } };
+      assert.equal(healthJson.ok, true);
+      assert.ok(healthJson.storage?.mode);
 
       const htmlRes = await fetch(`${baseUrl}/`);
       assert.equal(htmlRes.status, 200);
@@ -282,9 +292,16 @@ async function run() {
 
       const statusRes = await fetch(`${baseUrl}/api/status`, { headers: { Cookie: sessionCookie } });
       assert.equal(statusRes.status, 200);
-      const statusJson = (await statusRes.json()) as { ok: boolean; knowledge: { sourceCount: number } };
+      const statusJson = (await statusRes.json()) as {
+        ok: boolean;
+        realtimeMode?: string;
+        storage?: { mode: string };
+        knowledge: { sourceCount: number };
+      };
       assert.equal(statusJson.ok, true);
       assert.equal(statusJson.knowledge.sourceCount, 11);
+      assert.ok(statusJson.realtimeMode === 'sse' || statusJson.realtimeMode === 'polling');
+      assert.ok(statusJson.storage?.mode);
 
       const knowRes = await fetch(`${baseUrl}/api/knowledge`, { headers: { Cookie: sessionCookie } });
       assert.equal(knowRes.status, 200);
@@ -579,7 +596,7 @@ async function run() {
     console.log('ALL SMOKE TESTS PASSED SUCCESSFULLY');
   } finally {
     clearAllDebounceTimers();
-    closeDatabase();
+    await closeDatabase();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }

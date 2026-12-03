@@ -42,16 +42,16 @@ export async function handleIncomingMessage(
   message?: MessageRecord;
   draft?: DraftRecord;
 }> {
-  const existingMsg = repository.findMessageByExternalId(msg.externalMessageId);
+  const existingMsg = await repository.findMessageByExternalId(msg.externalMessageId);
   if (existingMsg) {
-    const conv = repository.getConversationById(existingMsg.conversationId)!;
+    const conv = (await repository.getConversationById(existingMsg.conversationId))!;
     return { deduplicated: true, conversation: conv, message: existingMsg };
   }
 
   const timestampIso = new Date(msg.timestampMs || Date.now()).toISOString();
 
   if (msg.isEcho) {
-    const conversation = repository.upsertConversation({
+    const conversation = await repository.upsertConversation({
       channel: msg.channel,
       externalUserId: msg.externalUserId,
       displayName: msg.displayName,
@@ -67,13 +67,13 @@ export async function handleIncomingMessage(
       debounceTimers.delete(conversation.id);
     }
 
-    const cancelled = repository.markPendingDraftsStatus(
+    const cancelled = await repository.markPendingDraftsStatus(
       conversation.id,
       'cancelled_by_native_reply',
       'Tự động hủy do nhân sự đã trả lời trực tiếp trên ứng dụng gốc.',
     );
 
-    const savedMsg = repository.insertMessage({
+    const savedMsg = await repository.insertMessage({
       conversationId: conversation.id,
       direction: 'outbound',
       senderType: 'human_native',
@@ -83,7 +83,7 @@ export async function handleIncomingMessage(
       createdAt: timestampIso,
     });
 
-    const refreshedConv = repository.getConversationById(conversation.id)!;
+    const refreshedConv = (await repository.getConversationById(conversation.id))!;
     broadcastEvent('message_created', { conversationId: conversation.id, message: savedMsg });
     for (const d of cancelled) {
       broadcastEvent('draft_updated', { conversationId: conversation.id, draft: d });
@@ -93,7 +93,7 @@ export async function handleIncomingMessage(
     return { deduplicated: false, conversation: refreshedConv, message: savedMsg };
   }
 
-  const conversation = repository.upsertConversation({
+  const conversation = await repository.upsertConversation({
     channel: msg.channel,
     externalUserId: msg.externalUserId,
     displayName: msg.displayName,
@@ -104,7 +104,7 @@ export async function handleIncomingMessage(
     incrementUnread: true,
   });
 
-  const savedMsg = repository.insertMessage({
+  const savedMsg = await repository.insertMessage({
     conversationId: conversation.id,
     direction: 'inbound',
     senderType: 'parent',
@@ -114,13 +114,13 @@ export async function handleIncomingMessage(
     createdAt: timestampIso,
   });
 
-  const outdated = repository.markPendingDraftsStatus(
+  const outdated = await repository.markPendingDraftsStatus(
     conversation.id,
     'outdated',
     'Phụ huynh nhắn thêm tin mới trước khi bản nháp này được duyệt.',
   );
 
-  const refreshedConv = repository.getConversationById(conversation.id)!;
+  const refreshedConv = (await repository.getConversationById(conversation.id))!;
   broadcastEvent('message_created', { conversationId: conversation.id, message: savedMsg });
   for (const d of outdated) {
     broadcastEvent('draft_updated', { conversationId: conversation.id, draft: d });
@@ -133,11 +133,11 @@ export async function handleIncomingMessage(
     debounceTimers.delete(conversation.id);
   }
 
-  if (options?.immediate) {
+  if (options?.immediate || config.isServerless) {
     const draft = await generateDraftForConversation(conversation.id);
     return {
       deduplicated: false,
-      conversation: repository.getConversationById(conversation.id)!,
+      conversation: (await repository.getConversationById(conversation.id))!,
       message: savedMsg,
       draft,
     };
@@ -159,12 +159,12 @@ export async function generateDraftForConversation(
   conversationId: number,
   reviewerInstruction?: string,
 ): Promise<DraftRecord> {
-  const conv = repository.getConversationById(conversationId);
+  const conv = await repository.getConversationById(conversationId);
   if (!conv) {
     throw new HttpError(404, `Không tìm thấy hội thoại #${conversationId}`);
   }
 
-  const outdated = repository.markPendingDraftsStatus(
+  const outdated = await repository.markPendingDraftsStatus(
     conversationId,
     'outdated',
     reviewerInstruction
@@ -175,18 +175,18 @@ export async function generateDraftForConversation(
     broadcastEvent('draft_updated', { conversationId, draft: d });
   }
 
-  const latestBefore = repository.getLatestInboundMessage(conversationId);
-  const messages = repository.listMessages(conversationId, 20);
-  const faqs = repository.listFaqs();
+  const latestBefore = await repository.getLatestInboundMessage(conversationId);
+  const messages = await repository.listMessages(conversationId, 20);
+  const faqs = await repository.listFaqs();
 
   const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction);
 
   // Race-condition guard: if parent sent a newer message while AI was generating, mark this draft outdated
-  const latestAfter = repository.getLatestInboundMessage(conversationId);
+  const latestAfter = await repository.getLatestInboundMessage(conversationId);
   const supersededWhileGenerating =
     latestBefore && latestAfter && latestAfter.id !== latestBefore.id;
 
-  const draft = repository.createDraft({
+  const draft = await repository.createDraft({
     conversationId,
     triggerMessageId: latestBefore?.id ?? null,
     draftText: aiResult.draftReply,
@@ -199,7 +199,7 @@ export async function generateDraftForConversation(
     status: supersededWhileGenerating ? 'outdated' : 'pending',
   });
 
-  const refreshedConv = repository.getConversationById(conversationId)!;
+  const refreshedConv = (await repository.getConversationById(conversationId))!;
   broadcastEvent('draft_created', { conversationId, draft });
   broadcastEvent('conversation_updated', { conversation: refreshedConv });
 
@@ -241,7 +241,7 @@ export async function approveAndSendDraft(
   faq?: ApprovedFaqRecord;
   deliveryNote?: string;
 }> {
-  const draft = repository.getDraftById(draftId);
+  const draft = await repository.getDraftById(draftId);
   if (!draft) {
     throw new HttpError(404, `Không tìm thấy bản nháp #${draftId}`);
   }
@@ -252,7 +252,7 @@ export async function approveAndSendDraft(
     );
   }
 
-  const conv = repository.getConversationById(draft.conversationId);
+  const conv = await repository.getConversationById(draft.conversationId);
   if (!conv) {
     throw new HttpError(404, `Không tìm thấy hội thoại #${draft.conversationId}`);
   }
@@ -269,12 +269,12 @@ export async function approveAndSendDraft(
 
   const wasEdited = finalText !== draft.draftText.trim();
   const sentAt = new Date().toISOString();
-  const updatedDraft = repository.updateDraftOutcome(draft.id, {
+  const updatedDraft = (await repository.updateDraftOutcome(draft.id, {
     status: wasEdited ? 'edited_and_sent' : 'approved',
     finalText,
     reviewerName: input?.reviewerName?.trim() || 'Pythaverse Reviewer',
     sentAt,
-  })!;
+  }))!;
 
   const outboundMetadata: Record<string, unknown> = {
     draftId: draft.id,
@@ -285,7 +285,7 @@ export async function approveAndSendDraft(
 
   let outboxItem: BridgeOutboxItem | undefined;
   if (conv.channel === 'extension') {
-    outboxItem = repository.enqueueBridgeOutbox({
+    outboxItem = await repository.enqueueBridgeOutbox({
       conversationId: conv.id,
       draftId: draft.id,
       platform: conv.simulatedChannel ?? 'messenger',
@@ -298,7 +298,7 @@ export async function approveAndSendDraft(
     outboundMetadata.deliveryStatus = outboxItem.status;
   }
 
-  const outboundMessage = repository.insertMessage({
+  const outboundMessage = await repository.insertMessage({
     conversationId: conv.id,
     direction: 'outbound',
     senderType: 'bot_approved',
@@ -312,15 +312,15 @@ export async function approveAndSendDraft(
     broadcastEvent('outbox_updated', { conversationId: conv.id, item: outboxItem });
   }
 
-  repository.markConversationRead(conv.id);
-  releaseConversation(conv.id);
+  await repository.markConversationRead(conv.id);
+  await releaseConversation(conv.id);
 
   let createdFaq: ApprovedFaqRecord | undefined;
   if (input?.saveAsFaq) {
-    const triggerMsg = conv.id ? repository.getLatestInboundMessage(conv.id) : null;
+    const triggerMsg = conv.id ? await repository.getLatestInboundMessage(conv.id) : null;
     const questionText = (input.faqQuestion ?? triggerMsg?.text ?? '').trim();
     if (questionText.length > 0) {
-      createdFaq = repository.createFaq({
+      createdFaq = await repository.createFaq({
         question: questionText,
         answer: finalText,
         sourceDraftId: draft.id,
@@ -330,7 +330,7 @@ export async function approveAndSendDraft(
     }
   }
 
-  const refreshedConv = repository.getConversationById(conv.id)!;
+  const refreshedConv = (await repository.getConversationById(conv.id))!;
   broadcastEvent('draft_updated', { conversationId: conv.id, draft: updatedDraft });
   broadcastEvent('message_created', { conversationId: conv.id, message: outboundMessage });
   broadcastEvent('conversation_updated', { conversation: refreshedConv });
@@ -343,12 +343,12 @@ export async function approveAndSendDraft(
   };
 }
 
-export function rejectDraft(
+export async function rejectDraft(
   draftId: number,
   reviewerName?: string,
   note?: string,
-): DraftRecord {
-  const draft = repository.getDraftById(draftId);
+): Promise<DraftRecord> {
+  const draft = await repository.getDraftById(draftId);
   if (!draft) {
     throw new HttpError(404, `Không tìm thấy bản nháp #${draftId}`);
   }
@@ -356,13 +356,13 @@ export function rejectDraft(
     throw new HttpError(409, `Bản nháp #${draftId} đang ở trạng thái "${draft.status}", không thể từ chối.`);
   }
 
-  const updated = repository.updateDraftOutcome(draft.id, {
+  const updated = (await repository.updateDraftOutcome(draft.id, {
     status: 'rejected',
     reviewerName: reviewerName?.trim() || 'Pythaverse Reviewer',
     reviewerNote: note?.trim() || 'Người duyệt từ chối bản nháp.',
-  })!;
+  }))!;
 
-  const refreshedConv = repository.getConversationById(draft.conversationId)!;
+  const refreshedConv = (await repository.getConversationById(draft.conversationId))!;
   broadcastEvent('draft_updated', { conversationId: draft.conversationId, draft: updated });
   broadcastEvent('conversation_updated', { conversation: refreshedConv });
   return updated;
@@ -373,7 +373,7 @@ export async function sendManualReply(
   text: string,
   reviewerName?: string,
 ): Promise<{ message: MessageRecord }> {
-  const conv = repository.getConversationById(conversationId);
+  const conv = await repository.getConversationById(conversationId);
   if (!conv) {
     throw new HttpError(404, `Không tìm thấy hội thoại #${conversationId}`);
   }
@@ -387,7 +387,7 @@ export async function sendManualReply(
   const adapter = getChannelAdapter(conv.channel);
   const sendResult = await adapter.sendMessage(conv.externalUserId, cleanText);
 
-  const cancelled = repository.markPendingDraftsStatus(
+  const cancelled = await repository.markPendingDraftsStatus(
     conv.id,
     'cancelled_by_native_reply',
     'Đã hủy vì nhân sự gửi phản hồi thủ công.',
@@ -400,7 +400,7 @@ export async function sendManualReply(
 
   let outboxItem: BridgeOutboxItem | undefined;
   if (conv.channel === 'extension') {
-    outboxItem = repository.enqueueBridgeOutbox({
+    outboxItem = await repository.enqueueBridgeOutbox({
       conversationId: conv.id,
       draftId: null,
       platform: conv.simulatedChannel ?? 'messenger',
@@ -413,7 +413,7 @@ export async function sendManualReply(
     manualMetadata.deliveryStatus = outboxItem.status;
   }
 
-  const message = repository.insertMessage({
+  const message = await repository.insertMessage({
     conversationId: conv.id,
     direction: 'outbound',
     senderType: 'human_manual',
@@ -426,9 +426,9 @@ export async function sendManualReply(
     broadcastEvent('outbox_updated', { conversationId: conv.id, item: outboxItem });
   }
 
-  repository.markConversationRead(conv.id);
-  releaseConversation(conv.id);
-  const refreshedConv = repository.getConversationById(conv.id)!;
+  await repository.markConversationRead(conv.id);
+  await releaseConversation(conv.id);
+  const refreshedConv = (await repository.getConversationById(conv.id))!;
   for (const d of cancelled) {
     broadcastEvent('draft_updated', { conversationId: conv.id, draft: d });
   }
@@ -438,17 +438,17 @@ export async function sendManualReply(
   return { message };
 }
 
-export function ackBridgeOutbox(
+export async function ackBridgeOutbox(
   outboxId: number,
   status: Exclude<BridgeOutboxStatus, 'queued'>,
   errorMessage?: string | null,
-): BridgeOutboxItem {
-  const existing = repository.getBridgeOutboxById(outboxId);
+): Promise<BridgeOutboxItem> {
+  const existing = await repository.getBridgeOutboxById(outboxId);
   if (!existing) {
     throw new HttpError(404, `Không tìm thấy outbox #${outboxId}`);
   }
-  const updated = repository.updateBridgeOutboxStatus(outboxId, status, errorMessage ?? null)!;
-  const conv = repository.getConversationById(updated.conversationId);
+  const updated = (await repository.updateBridgeOutboxStatus(outboxId, status, errorMessage ?? null))!;
+  const conv = await repository.getConversationById(updated.conversationId);
   broadcastEvent('outbox_updated', { conversationId: updated.conversationId, item: updated });
   if (conv) {
     broadcastEvent('conversation_updated', { conversation: conv });

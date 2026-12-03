@@ -18,8 +18,8 @@ export function getChannelAdapter(channel: ChannelType): ChannelAdapter {
   return adapters[channel];
 }
 
-export function getChannelsStatus() {
-  const extStatus = getExtensionBridgeStatus();
+export async function getChannelsStatus() {
+  const extStatus = await getExtensionBridgeStatus();
   return {
     messenger: {
       configured: adapters.messenger.isConfigured(),

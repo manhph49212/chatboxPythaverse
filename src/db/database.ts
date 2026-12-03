@@ -1,26 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
+import { Pool } from 'pg';
+import type { Database as SqlJsDatabase, SqlJsStatic, SqlValue } from 'sql.js';
 import { config } from '../config.js';
 
-let sqlModulePromise: Promise<SqlJsStatic> | null = null;
-let dbInstance: Database | null = null;
-let currentDbPath: string = config.dbPath;
+export type DbParam = string | number | Uint8Array | null;
+export type DatabaseMode = 'supabase-postgres' | 'sqlite-local' | 'sqlite-ephemeral';
 
-function getSqlModule(): Promise<SqlJsStatic> {
+let sqlModulePromise: Promise<SqlJsStatic> | null = null;
+let sqliteDb: SqlJsDatabase | null = null;
+let pgPool: Pool | null = null;
+let currentDbPath: string = config.dbPath;
+let activeMode: DatabaseMode = 'sqlite-local';
+let initPromise: Promise<void> | null = null;
+
+async function getSqlModule(): Promise<SqlJsStatic> {
   if (!sqlModulePromise) {
-    sqlModulePromise = initSqlJs();
+    sqlModulePromise = (async () => {
+      const mod = await import('sql.js');
+      return mod.default();
+    })();
   }
   return sqlModulePromise;
 }
 
-const SCHEMA_SQL = `
+const SQLITE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS conversations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   channel TEXT NOT NULL,
   external_user_id TEXT NOT NULL,
   display_name TEXT NOT NULL,
   simulated_channel TEXT,
+  thread_url TEXT,
   last_inbound_at TEXT,
   last_message_preview TEXT,
   unread_count INTEGER NOT NULL DEFAULT 0,
@@ -110,9 +121,158 @@ CREATE TABLE IF NOT EXISTS users (
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS app_kv (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  expires_at TEXT,
+  updated_at TEXT NOT NULL
+);
 `;
 
-function ensureColumn(db: Database, table: string, column: string, definition: string): void {
+const POSTGRES_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS conversations (
+  id BIGSERIAL PRIMARY KEY,
+  channel TEXT NOT NULL,
+  external_user_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  simulated_channel TEXT,
+  thread_url TEXT,
+  last_inbound_at TEXT,
+  last_message_preview TEXT,
+  unread_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(channel, external_user_id)
+);
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS thread_url TEXT;
+
+CREATE TABLE IF NOT EXISTS messages (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  direction TEXT NOT NULL,
+  sender_type TEXT NOT NULL,
+  text TEXT NOT NULL,
+  external_message_id TEXT,
+  metadata_json TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_ext_id
+  ON messages(external_message_id)
+  WHERE external_message_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_messages_conv_created
+  ON messages(conversation_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS drafts (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  trigger_message_id BIGINT,
+  draft_text TEXT NOT NULL,
+  final_text TEXT,
+  citations_json TEXT NOT NULL,
+  confidence TEXT NOT NULL,
+  needs_human_attention INTEGER NOT NULL DEFAULT 0,
+  attention_reason TEXT,
+  detected_language TEXT NOT NULL DEFAULT 'vi',
+  ai_engine TEXT NOT NULL DEFAULT 'gemini',
+  status TEXT NOT NULL DEFAULT 'pending',
+  reviewer_name TEXT,
+  reviewer_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  sent_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_drafts_conv_status
+  ON drafts(conversation_id, status, id);
+
+CREATE TABLE IF NOT EXISTS approved_faqs (
+  id BIGSERIAL PRIMARY KEY,
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  source_draft_id BIGINT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bridge_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  conversation_id BIGINT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  draft_id BIGINT,
+  platform TEXT NOT NULL,
+  external_user_id TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  thread_url TEXT,
+  text TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  error_message TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  delivered_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_bridge_outbox_status
+  ON bridge_outbox(status, id);
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGSERIAL PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'reviewer',
+  password_hash TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_kv (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  expires_at TEXT,
+  updated_at TEXT NOT NULL
+);
+`;
+
+function shouldUseSsl(connectionString: string): boolean {
+  if (!config.databaseSsl) return false;
+  if (/localhost|127\.0\.0\.1/i.test(connectionString)) return false;
+  return true;
+}
+
+/**
+ * Converts SQLite-style `?` positional placeholders outside single-quoted literals
+ * into PostgreSQL `$1, $2, ...` placeholders.
+ */
+export function convertPlaceholdersToPg(sql: string): string {
+  let out = '';
+  let idx = 0;
+  let inSingleQuote = false;
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (ch === "'") {
+      out += ch;
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += "'";
+        i += 1;
+      } else {
+        inSingleQuote = !inSingleQuote;
+      }
+      continue;
+    }
+    if (ch === '?' && !inSingleQuote) {
+      idx += 1;
+      out += `$${idx}`;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function ensureColumn(db: SqlJsDatabase, table: string, column: string, definition: string): void {
   const stmt = db.prepare(`PRAGMA table_info(${table});`);
   const cols = new Set<string>();
   while (stmt.step()) {
@@ -127,53 +287,162 @@ function ensureColumn(db: Database, table: string, column: string, definition: s
   }
 }
 
-export async function initDatabase(customDbPath?: string): Promise<Database> {
-  if (dbInstance && (!customDbPath || customDbPath === currentDbPath)) {
-    return dbInstance;
+export async function initDatabase(customDbPath?: string): Promise<void> {
+  const usePostgres = !customDbPath && Boolean(config.databaseUrl);
+
+  if (usePostgres) {
+    if (pgPool && activeMode === 'supabase-postgres') {
+      return;
+    }
+    if (initPromise) {
+      return initPromise;
+    }
+    initPromise = (async () => {
+      const pool = new Pool({
+        connectionString: config.databaseUrl,
+        max: config.isServerless ? 3 : 10,
+        idleTimeoutMillis: 10_000,
+        connectionTimeoutMillis: 10_000,
+        ssl: shouldUseSsl(config.databaseUrl) ? { rejectUnauthorized: false } : undefined,
+      });
+      await pool.query(POSTGRES_SCHEMA_SQL);
+      pgPool = pool;
+      activeMode = 'supabase-postgres';
+    })();
+    try {
+      await initPromise;
+    } catch (err) {
+      initPromise = null;
+      throw err;
+    }
+    return;
   }
 
-  currentDbPath = customDbPath ?? config.dbPath;
-  const SQL = await getSqlModule();
-
-  if (currentDbPath !== ':memory:' && fs.existsSync(currentDbPath)) {
-    const fileBuffer = fs.readFileSync(currentDbPath);
-    dbInstance = new SQL.Database(fileBuffer);
-  } else {
-    dbInstance = new SQL.Database();
+  const targetPath = customDbPath ?? config.dbPath;
+  if (sqliteDb && currentDbPath === targetPath && activeMode !== 'supabase-postgres') {
+    return;
+  }
+  if (initPromise) {
+    return initPromise;
   }
 
-  dbInstance.run('PRAGMA foreign_keys = ON;');
-  dbInstance.run(SCHEMA_SQL);
-  ensureColumn(dbInstance, 'conversations', 'thread_url', 'TEXT');
-  persistDatabase();
-  return dbInstance;
+  initPromise = (async () => {
+    currentDbPath = targetPath;
+    const SQL = await getSqlModule();
+
+    if (currentDbPath !== ':memory:' && fs.existsSync(currentDbPath)) {
+      const fileBuffer = fs.readFileSync(currentDbPath);
+      sqliteDb = new SQL.Database(fileBuffer);
+    } else {
+      sqliteDb = new SQL.Database();
+    }
+
+    sqliteDb.run('PRAGMA foreign_keys = ON;');
+    sqliteDb.run(SQLITE_SCHEMA_SQL);
+    ensureColumn(sqliteDb, 'conversations', 'thread_url', 'TEXT');
+    activeMode = currentDbPath === ':memory:' || config.isServerless ? 'sqlite-ephemeral' : 'sqlite-local';
+    persistDatabase();
+  })();
+
+  try {
+    await initPromise;
+  } catch (err) {
+    initPromise = null;
+    throw err;
+  }
 }
 
-export function getDb(): Database {
-  if (!dbInstance) {
-    throw new Error('Database not initialized. Call initDatabase() first.');
+export function getDatabaseInfo(): { mode: DatabaseMode; persistent: boolean; label: string } {
+  if (activeMode === 'supabase-postgres') {
+    return { mode: 'supabase-postgres', persistent: true, label: 'Supabase (PostgreSQL)' };
   }
-  return dbInstance;
+  if (activeMode === 'sqlite-ephemeral') {
+    return { mode: 'sqlite-ephemeral', persistent: false, label: 'SQLite tạm thời (/tmp hoặc memory)' };
+  }
+  return { mode: 'sqlite-local', persistent: true, label: 'SQLite cục bộ' };
 }
 
 export function persistDatabase(): void {
-  if (!dbInstance || currentDbPath === ':memory:') {
+  if (!sqliteDb || currentDbPath === ':memory:') {
     return;
   }
-  const dir = path.dirname(currentDbPath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    const dir = path.dirname(currentDbPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const data = sqliteDb.export();
+    const tmpPath = `${currentDbPath}.tmp`;
+    fs.writeFileSync(tmpPath, Buffer.from(data));
+    fs.renameSync(tmpPath, currentDbPath);
+  } catch (err) {
+    console.warn('[DB] Unable to persist SQLite file:', err);
   }
-  const data = dbInstance.export();
-  const tmpPath = `${currentDbPath}.tmp`;
-  fs.writeFileSync(tmpPath, Buffer.from(data));
-  fs.renameSync(tmpPath, currentDbPath);
 }
 
-export function closeDatabase(): void {
-  if (dbInstance) {
+export async function dbQueryAll(sql: string, params: DbParam[] = []): Promise<Record<string, unknown>[]> {
+  if (pgPool) {
+    const res = await pgPool.query(convertPlaceholdersToPg(sql), params);
+    return res.rows as Record<string, unknown>[];
+  }
+  if (!sqliteDb) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  const stmt = sqliteDb.prepare(sql);
+  stmt.bind(params as SqlValue[]);
+  const rows: Record<string, unknown>[] = [];
+  while (stmt.step()) {
+    rows.push(stmt.getAsObject());
+  }
+  stmt.free();
+  return rows;
+}
+
+export async function dbQueryOne(sql: string, params: DbParam[] = []): Promise<Record<string, unknown> | null> {
+  const rows = await dbQueryAll(sql, params);
+  return rows.length > 0 ? rows[0] : null;
+}
+
+export async function dbExecute(sql: string, params: DbParam[] = []): Promise<{ changes: number }> {
+  if (pgPool) {
+    const res = await pgPool.query(convertPlaceholdersToPg(sql), params);
+    return { changes: res.rowCount ?? 0 };
+  }
+  if (!sqliteDb) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  sqliteDb.run(sql, params as SqlValue[]);
+  const row = await dbQueryOne('SELECT changes() AS changes');
+  persistDatabase();
+  return { changes: Number(row?.changes ?? 0) };
+}
+
+export async function dbInsert(sql: string, params: DbParam[] = []): Promise<number> {
+  if (pgPool) {
+    const pgSql = convertPlaceholdersToPg(sql.trim().replace(/;$/, ''));
+    const withReturning = /\bRETURNING\b/i.test(pgSql) ? pgSql : `${pgSql} RETURNING id`;
+    const res = await pgPool.query(withReturning, params);
+    return Number((res.rows[0] as { id?: unknown } | undefined)?.id ?? 0);
+  }
+  if (!sqliteDb) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  sqliteDb.run(sql, params as SqlValue[]);
+  const row = await dbQueryOne('SELECT last_insert_rowid() AS id');
+  persistDatabase();
+  return Number(row?.id ?? 0);
+}
+
+export async function closeDatabase(): Promise<void> {
+  initPromise = null;
+  if (pgPool) {
+    const pool = pgPool;
+    pgPool = null;
+    await pool.end();
+  }
+  if (sqliteDb) {
     persistDatabase();
-    dbInstance.close();
-    dbInstance = null;
+    sqliteDb.close();
+    sqliteDb = null;
   }
 }

@@ -1,5 +1,4 @@
-import type { SqlValue } from 'sql.js';
-import { getDb, persistDatabase } from './database.js';
+import { dbExecute, dbInsert, dbQueryAll, dbQueryOne, type DbParam } from './database.js';
 import type {
   ApprovedFaqRecord,
   BridgeOutboxItem,
@@ -18,34 +17,6 @@ import type {
   UserRecord,
   UserRole,
 } from '../types.js';
-
-function queryAll(sql: string, params: SqlValue[] = []): Record<string, unknown>[] {
-  const db = getDb();
-  const stmt = db.prepare(sql);
-  stmt.bind(params);
-  const rows: Record<string, unknown>[] = [];
-  while (stmt.step()) {
-    rows.push(stmt.getAsObject());
-  }
-  stmt.free();
-  return rows;
-}
-
-function queryOne(sql: string, params: SqlValue[] = []): Record<string, unknown> | null {
-  const rows = queryAll(sql, params);
-  return rows.length > 0 ? rows[0] : null;
-}
-
-function execute(sql: string, params: SqlValue[] = []): { lastInsertId: number; changes: number } {
-  const db = getDb();
-  db.run(sql, params);
-  const idRow = queryOne('SELECT last_insert_rowid() AS id, changes() AS changes');
-  persistDatabase();
-  return {
-    lastInsertId: Number(idRow?.id ?? 0),
-    changes: Number(idRow?.changes ?? 0),
-  };
-}
 
 function mapConversation(row: Record<string, unknown>): ConversationRecord {
   return {
@@ -115,17 +86,18 @@ function mapDraft(row: Record<string, unknown>): DraftRecord {
   return {
     id: Number(row.id),
     conversationId: Number(row.conversation_id),
-    triggerMessageId: row.trigger_message_id !== null && row.trigger_message_id !== undefined
-      ? Number(row.trigger_message_id)
-      : null,
+    triggerMessageId:
+      row.trigger_message_id !== null && row.trigger_message_id !== undefined
+        ? Number(row.trigger_message_id)
+        : null,
     draftText: String(row.draft_text),
     finalText: row.final_text ? String(row.final_text) : null,
     citations,
     confidence: (row.confidence as ConfidenceLevel) ?? 'medium',
     needsHumanAttention: Boolean(Number(row.needs_human_attention ?? 0)),
     attentionReason: row.attention_reason ? String(row.attention_reason) : null,
-    detectedLanguage: (row.detected_language === 'en' ? 'en' : 'vi'),
-    aiEngine: (row.ai_engine === 'local-fallback' ? 'local-fallback' : 'gemini'),
+    detectedLanguage: row.detected_language === 'en' ? 'en' : 'vi',
+    aiEngine: row.ai_engine === 'local-fallback' ? 'local-fallback' : 'gemini',
     status: row.status as DraftStatus,
     reviewerName: row.reviewer_name ? String(row.reviewer_name) : null,
     reviewerNote: row.reviewer_note ? String(row.reviewer_note) : null,
@@ -140,9 +112,10 @@ function mapFaq(row: Record<string, unknown>): ApprovedFaqRecord {
     id: Number(row.id),
     question: String(row.question),
     answer: String(row.answer),
-    sourceDraftId: row.source_draft_id !== null && row.source_draft_id !== undefined
-      ? Number(row.source_draft_id)
-      : null,
+    sourceDraftId:
+      row.source_draft_id !== null && row.source_draft_id !== undefined
+        ? Number(row.source_draft_id)
+        : null,
     createdBy: row.created_by ? String(row.created_by) : null,
     createdAt: String(row.created_at),
   };
@@ -172,12 +145,12 @@ export function toPublicUser(u: UserRecord): PublicUser {
 }
 
 export const repository = {
-  findMessageByExternalId(externalMessageId: string): MessageRecord | null {
-    const row = queryOne('SELECT * FROM messages WHERE external_message_id = ?', [externalMessageId]);
+  async findMessageByExternalId(externalMessageId: string): Promise<MessageRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM messages WHERE external_message_id = ?', [externalMessageId]);
     return row ? mapMessage(row) : null;
   },
 
-  upsertConversation(input: {
+  async upsertConversation(input: {
     channel: ChannelType;
     externalUserId: string;
     displayName: string;
@@ -186,9 +159,9 @@ export const repository = {
     inboundAt?: string | null;
     preview?: string;
     incrementUnread?: boolean;
-  }): ConversationRecord {
+  }): Promise<ConversationRecord> {
     const now = new Date().toISOString();
-    const existing = queryOne(
+    const existing = await dbQueryOne(
       'SELECT * FROM conversations WHERE channel = ? AND external_user_id = ?',
       [input.channel, input.externalUserId],
     );
@@ -201,7 +174,7 @@ export const repository = {
       const nextUnread = input.incrementUnread
         ? Number(existing.unread_count ?? 0) + 1
         : Number(existing.unread_count ?? 0);
-      execute(
+      await dbExecute(
         `UPDATE conversations
          SET display_name = ?,
              simulated_channel = COALESCE(?, simulated_channel),
@@ -222,10 +195,10 @@ export const repository = {
           Number(existing.id),
         ],
       );
-      return this.getConversationById(Number(existing.id))!;
+      return (await this.getConversationById(Number(existing.id)))!;
     }
 
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO conversations (
         channel, external_user_id, display_name, simulated_channel, thread_url,
         last_inbound_at, last_message_preview, unread_count, created_at, updated_at
@@ -243,11 +216,11 @@ export const repository = {
         now,
       ],
     );
-    return this.getConversationById(res.lastInsertId)!;
+    return (await this.getConversationById(newId))!;
   },
 
-  getConversationById(id: number): ConversationRecord | null {
-    const row = queryOne(
+  async getConversationById(id: number): Promise<ConversationRecord | null> {
+    const row = await dbQueryOne(
       `SELECT c.*,
               (SELECT COUNT(*) FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending') AS pending_draft_count
        FROM conversations c
@@ -257,44 +230,54 @@ export const repository = {
     return row ? mapConversation(row) : null;
   },
 
-  listConversations(filters?: { channel?: string; status?: string; search?: string }): ConversationRecord[] {
+  async listConversations(filters?: {
+    channel?: string;
+    status?: string;
+    search?: string;
+  }): Promise<ConversationRecord[]> {
     const clauses: string[] = [];
-    const params: SqlValue[] = [];
+    const params: DbParam[] = [];
 
     if (filters?.channel && filters.channel !== 'all') {
-      clauses.push('(c.channel = ? OR (c.channel IN (\'simulator\', \'extension\') AND c.simulated_channel = ?))');
+      clauses.push("(c.channel = ? OR (c.channel IN ('simulator', 'extension') AND c.simulated_channel = ?))");
       params.push(filters.channel, filters.channel);
     }
 
     if (filters?.status === 'pending') {
       clauses.push(`EXISTS (SELECT 1 FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending')`);
     } else if (filters?.status === 'sent') {
-      clauses.push(`EXISTS (SELECT 1 FROM drafts d WHERE d.conversation_id = c.id AND d.status IN ('approved', 'edited_and_sent'))`);
+      clauses.push(
+        `EXISTS (SELECT 1 FROM drafts d WHERE d.conversation_id = c.id AND d.status IN ('approved', 'edited_and_sent'))`,
+      );
     }
 
     if (filters?.search && filters.search.trim().length > 0) {
       const q = `%${filters.search.trim()}%`;
-      clauses.push('(c.display_name LIKE ? OR c.external_user_id LIKE ? OR c.last_message_preview LIKE ?)');
+      clauses.push(
+        "(LOWER(c.display_name) LIKE LOWER(?) OR LOWER(c.external_user_id) LIKE LOWER(?) OR LOWER(COALESCE(c.last_message_preview, '')) LIKE LOWER(?))",
+      );
       params.push(q, q, q);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = queryAll(
-      `SELECT c.*,
-              (SELECT COUNT(*) FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending') AS pending_draft_count
-       FROM conversations c
-       ${whereSql}
-       ORDER BY (CASE WHEN pending_draft_count > 0 THEN 1 ELSE 0 END) DESC, c.updated_at DESC, c.id DESC`,
+    const rows = await dbQueryAll(
+      `SELECT * FROM (
+         SELECT c.*,
+                (SELECT COUNT(*) FROM drafts d WHERE d.conversation_id = c.id AND d.status = 'pending') AS pending_draft_count
+         FROM conversations c
+         ${whereSql}
+       ) sub
+       ORDER BY (CASE WHEN sub.pending_draft_count > 0 THEN 1 ELSE 0 END) DESC, sub.updated_at DESC, sub.id DESC`,
       params,
     );
     return rows.map(mapConversation);
   },
 
-  markConversationRead(conversationId: number): void {
-    execute('UPDATE conversations SET unread_count = 0 WHERE id = ?', [conversationId]);
+  async markConversationRead(conversationId: number): Promise<void> {
+    await dbExecute('UPDATE conversations SET unread_count = 0 WHERE id = ?', [conversationId]);
   },
 
-  insertMessage(input: {
+  async insertMessage(input: {
     conversationId: number;
     direction: MessageDirection;
     senderType: SenderType;
@@ -302,9 +285,9 @@ export const repository = {
     externalMessageId?: string | null;
     metadata?: Record<string, unknown> | null;
     createdAt?: string;
-  }): MessageRecord {
+  }): Promise<MessageRecord> {
     const createdAt = input.createdAt ?? new Date().toISOString();
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO messages (
         conversation_id, direction, sender_type, text, external_message_id, metadata_json, created_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -318,16 +301,17 @@ export const repository = {
         createdAt,
       ],
     );
-    execute(
-      'UPDATE conversations SET last_message_preview = ?, updated_at = ? WHERE id = ?',
-      [input.text.slice(0, 140), createdAt, input.conversationId],
-    );
-    const row = queryOne('SELECT * FROM messages WHERE id = ?', [res.lastInsertId]);
+    await dbExecute('UPDATE conversations SET last_message_preview = ?, updated_at = ? WHERE id = ?', [
+      input.text.slice(0, 140),
+      createdAt,
+      input.conversationId,
+    ]);
+    const row = await dbQueryOne('SELECT * FROM messages WHERE id = ?', [newId]);
     return mapMessage(row!);
   },
 
-  listMessages(conversationId: number, limit = 100): MessageRecord[] {
-    const rows = queryAll(
+  async listMessages(conversationId: number, limit = 100): Promise<MessageRecord[]> {
+    const rows = await dbQueryAll(
       `SELECT * FROM (
         SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?
       ) sub ORDER BY id ASC`,
@@ -336,8 +320,8 @@ export const repository = {
     return rows.map(mapMessage);
   },
 
-  getLatestInboundMessage(conversationId: number): MessageRecord | null {
-    const row = queryOne(
+  async getLatestInboundMessage(conversationId: number): Promise<MessageRecord | null> {
+    const row = await dbQueryOne(
       `SELECT * FROM messages
        WHERE conversation_id = ? AND direction = 'inbound'
        ORDER BY id DESC LIMIT 1`,
@@ -346,27 +330,32 @@ export const repository = {
     return row ? mapMessage(row) : null;
   },
 
-  markPendingDraftsStatus(
+  async markPendingDraftsStatus(
     conversationId: number,
     nextStatus: 'outdated' | 'cancelled_by_native_reply',
     note?: string,
-  ): DraftRecord[] {
-    const pendingRows = queryAll(
-      `SELECT * FROM drafts WHERE conversation_id = ? AND status = 'pending'`,
+  ): Promise<DraftRecord[]> {
+    const pendingRows = await dbQueryAll(
+      `SELECT id FROM drafts WHERE conversation_id = ? AND status = 'pending'`,
       [conversationId],
     );
     if (pendingRows.length === 0) return [];
     const now = new Date().toISOString();
-    execute(
+    await dbExecute(
       `UPDATE drafts
        SET status = ?, reviewer_note = COALESCE(?, reviewer_note), updated_at = ?
        WHERE conversation_id = ? AND status = 'pending'`,
       [nextStatus, note ?? null, now, conversationId],
     );
-    return pendingRows.map((r) => this.getDraftById(Number(r.id))!).filter(Boolean);
+    const updated: DraftRecord[] = [];
+    for (const r of pendingRows) {
+      const d = await this.getDraftById(Number(r.id));
+      if (d) updated.push(d);
+    }
+    return updated;
   },
 
-  createDraft(input: {
+  async createDraft(input: {
     conversationId: number;
     triggerMessageId: number | null;
     draftText: string;
@@ -377,9 +366,9 @@ export const repository = {
     detectedLanguage: 'vi' | 'en';
     aiEngine: 'gemini' | 'local-fallback';
     status?: DraftStatus;
-  }): DraftRecord {
+  }): Promise<DraftRecord> {
     const now = new Date().toISOString();
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO drafts (
         conversation_id, trigger_message_id, draft_text, citations_json,
         confidence, needs_human_attention, attention_reason, detected_language,
@@ -400,24 +389,24 @@ export const repository = {
         now,
       ],
     );
-    execute('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, input.conversationId]);
-    return this.getDraftById(res.lastInsertId)!;
+    await dbExecute('UPDATE conversations SET updated_at = ? WHERE id = ?', [now, input.conversationId]);
+    return (await this.getDraftById(newId))!;
   },
 
-  getDraftById(id: number): DraftRecord | null {
-    const row = queryOne('SELECT * FROM drafts WHERE id = ?', [id]);
+  async getDraftById(id: number): Promise<DraftRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM drafts WHERE id = ?', [id]);
     return row ? mapDraft(row) : null;
   },
 
-  listDrafts(conversationId: number, limit = 25): DraftRecord[] {
-    const rows = queryAll(
+  async listDrafts(conversationId: number, limit = 25): Promise<DraftRecord[]> {
+    const rows = await dbQueryAll(
       'SELECT * FROM drafts WHERE conversation_id = ? ORDER BY id DESC LIMIT ?',
       [conversationId, limit],
     );
     return rows.map(mapDraft);
   },
 
-  updateDraftOutcome(
+  async updateDraftOutcome(
     draftId: number,
     input: {
       status: DraftStatus;
@@ -426,9 +415,9 @@ export const repository = {
       reviewerNote?: string | null;
       sentAt?: string | null;
     },
-  ): DraftRecord | null {
+  ): Promise<DraftRecord | null> {
     const now = new Date().toISOString();
-    execute(
+    await dbExecute(
       `UPDATE drafts
        SET status = ?,
            final_text = COALESCE(?, final_text),
@@ -450,15 +439,22 @@ export const repository = {
     return this.getDraftById(draftId);
   },
 
-  getStats(): { pendingDrafts: number; sentToday: number; totalConversations: number; faqCount: number } {
+  async getStats(): Promise<{
+    pendingDrafts: number;
+    sentToday: number;
+    totalConversations: number;
+    faqCount: number;
+  }> {
     const todayPrefix = new Date().toISOString().slice(0, 10);
-    const pendingRow = queryOne(`SELECT COUNT(*) AS cnt FROM drafts WHERE status = 'pending'`);
-    const sentRow = queryOne(
-      `SELECT COUNT(*) AS cnt FROM drafts WHERE status IN ('approved', 'edited_and_sent') AND sent_at LIKE ?`,
-      [`${todayPrefix}%`],
-    );
-    const convRow = queryOne('SELECT COUNT(*) AS cnt FROM conversations');
-    const faqRow = queryOne('SELECT COUNT(*) AS cnt FROM approved_faqs');
+    const [pendingRow, sentRow, convRow, faqRow] = await Promise.all([
+      dbQueryOne(`SELECT COUNT(*) AS cnt FROM drafts WHERE status = 'pending'`),
+      dbQueryOne(
+        `SELECT COUNT(*) AS cnt FROM drafts WHERE status IN ('approved', 'edited_and_sent') AND sent_at LIKE ?`,
+        [`${todayPrefix}%`],
+      ),
+      dbQueryOne('SELECT COUNT(*) AS cnt FROM conversations'),
+      dbQueryOne('SELECT COUNT(*) AS cnt FROM approved_faqs'),
+    ]);
     return {
       pendingDrafts: Number(pendingRow?.cnt ?? 0),
       sentToday: Number(sentRow?.cnt ?? 0),
@@ -467,33 +463,33 @@ export const repository = {
     };
   },
 
-  listFaqs(): ApprovedFaqRecord[] {
-    const rows = queryAll('SELECT * FROM approved_faqs ORDER BY id DESC');
+  async listFaqs(): Promise<ApprovedFaqRecord[]> {
+    const rows = await dbQueryAll('SELECT * FROM approved_faqs ORDER BY id DESC');
     return rows.map(mapFaq);
   },
 
-  createFaq(input: {
+  async createFaq(input: {
     question: string;
     answer: string;
     sourceDraftId?: number | null;
     createdBy?: string | null;
-  }): ApprovedFaqRecord {
+  }): Promise<ApprovedFaqRecord> {
     const now = new Date().toISOString();
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO approved_faqs (question, answer, source_draft_id, created_by, created_at)
        VALUES (?, ?, ?, ?, ?)`,
       [input.question.trim(), input.answer.trim(), input.sourceDraftId ?? null, input.createdBy ?? null, now],
     );
-    const row = queryOne('SELECT * FROM approved_faqs WHERE id = ?', [res.lastInsertId]);
+    const row = await dbQueryOne('SELECT * FROM approved_faqs WHERE id = ?', [newId]);
     return mapFaq(row!);
   },
 
-  deleteFaq(id: number): boolean {
-    const res = execute('DELETE FROM approved_faqs WHERE id = ?', [id]);
+  async deleteFaq(id: number): Promise<boolean> {
+    const res = await dbExecute('DELETE FROM approved_faqs WHERE id = ?', [id]);
     return res.changes > 0;
   },
 
-  enqueueBridgeOutbox(input: {
+  async enqueueBridgeOutbox(input: {
     conversationId: number;
     draftId?: number | null;
     platform: PlatformType;
@@ -501,9 +497,9 @@ export const repository = {
     displayName: string;
     threadUrl?: string | null;
     text: string;
-  }): BridgeOutboxItem {
+  }): Promise<BridgeOutboxItem> {
     const now = new Date().toISOString();
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO bridge_outbox (
         conversation_id, draft_id, platform, external_user_id, display_name,
         thread_url, text, status, created_at, updated_at
@@ -520,17 +516,17 @@ export const repository = {
         now,
       ],
     );
-    return this.getBridgeOutboxById(res.lastInsertId)!;
+    return (await this.getBridgeOutboxById(newId))!;
   },
 
-  getBridgeOutboxById(id: number): BridgeOutboxItem | null {
-    const row = queryOne('SELECT * FROM bridge_outbox WHERE id = ?', [id]);
+  async getBridgeOutboxById(id: number): Promise<BridgeOutboxItem | null> {
+    const row = await dbQueryOne('SELECT * FROM bridge_outbox WHERE id = ?', [id]);
     return row ? mapOutboxItem(row) : null;
   },
 
-  listBridgeOutbox(status?: BridgeOutboxStatus, platform?: string): BridgeOutboxItem[] {
+  async listBridgeOutbox(status?: BridgeOutboxStatus, platform?: string): Promise<BridgeOutboxItem[]> {
     const clauses: string[] = [];
-    const params: SqlValue[] = [];
+    const params: DbParam[] = [];
     if (status) {
       clauses.push('status = ?');
       params.push(status);
@@ -540,18 +536,18 @@ export const repository = {
       params.push(platform);
     }
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-    const rows = queryAll(`SELECT * FROM bridge_outbox ${whereSql} ORDER BY id ASC`, params);
+    const rows = await dbQueryAll(`SELECT * FROM bridge_outbox ${whereSql} ORDER BY id ASC`, params);
     return rows.map(mapOutboxItem);
   },
 
-  updateBridgeOutboxStatus(
+  async updateBridgeOutboxStatus(
     id: number,
     status: BridgeOutboxStatus,
     errorMessage?: string | null,
-  ): BridgeOutboxItem | null {
+  ): Promise<BridgeOutboxItem | null> {
     const now = new Date().toISOString();
     const deliveredAt = status === 'sent' || status === 'filled' ? now : null;
-    execute(
+    await dbExecute(
       `UPDATE bridge_outbox
        SET status = ?,
            error_message = ?,
@@ -561,10 +557,9 @@ export const repository = {
       [status, errorMessage ?? null, deliveredAt, now, id],
     );
 
-    const item = this.getBridgeOutboxById(id);
+    const item = await this.getBridgeOutboxById(id);
     if (item) {
-      // Also update deliveryStatus on the matching outbound message metadata
-      const msgRows = queryAll(
+      const msgRows = await dbQueryAll(
         `SELECT * FROM messages WHERE conversation_id = ? AND direction = 'outbound' ORDER BY id DESC LIMIT 15`,
         [item.conversationId],
       );
@@ -575,7 +570,7 @@ export const repository = {
           if (Number(meta.outboxId) === id) {
             meta.deliveryStatus = status;
             if (errorMessage) meta.deliveryError = errorMessage;
-            execute('UPDATE messages SET metadata_json = ? WHERE id = ?', [
+            await dbExecute('UPDATE messages SET metadata_json = ? WHERE id = ?', [
               JSON.stringify(meta),
               Number(r.id),
             ]);
@@ -589,48 +584,101 @@ export const repository = {
     return item;
   },
 
-  countUsers(): number {
-    const row = queryOne('SELECT COUNT(*) AS cnt FROM users');
+  async countUsers(): Promise<number> {
+    const row = await dbQueryOne('SELECT COUNT(*) AS cnt FROM users');
     return Number(row?.cnt ?? 0);
   },
 
-  findUserByUsername(username: string): UserRecord | null {
-    const row = queryOne('SELECT * FROM users WHERE LOWER(username) = LOWER(?)', [username.trim()]);
+  async findUserByUsername(username: string): Promise<UserRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM users WHERE LOWER(username) = LOWER(?)', [username.trim()]);
     return row ? mapUser(row) : null;
   },
 
-  findUserById(id: number): UserRecord | null {
-    const row = queryOne('SELECT * FROM users WHERE id = ?', [id]);
+  async findUserById(id: number): Promise<UserRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM users WHERE id = ?', [id]);
     return row ? mapUser(row) : null;
   },
 
-  listUsers(): PublicUser[] {
-    const rows = queryAll('SELECT * FROM users ORDER BY id ASC');
+  async listUsers(): Promise<PublicUser[]> {
+    const rows = await dbQueryAll('SELECT * FROM users ORDER BY id ASC');
     return rows.map((r) => toPublicUser(mapUser(r)));
   },
 
-  createUser(input: {
+  async createUser(input: {
     username: string;
     displayName: string;
     role: UserRole;
     passwordHash: string;
-  }): PublicUser {
+  }): Promise<PublicUser> {
     const now = new Date().toISOString();
-    const res = execute(
+    const newId = await dbInsert(
       `INSERT INTO users (username, display_name, role, password_hash, active, created_at)
        VALUES (?, ?, ?, ?, 1, ?)`,
       [input.username.trim().toLowerCase(), input.displayName.trim(), input.role, input.passwordHash, now],
     );
-    return toPublicUser(this.findUserById(res.lastInsertId)!);
+    return toPublicUser((await this.findUserById(newId))!);
   },
 
-  updateUserPassword(id: number, passwordHash: string): boolean {
-    const res = execute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, id]);
+  async updateUserPassword(id: number, passwordHash: string): Promise<boolean> {
+    const res = await dbExecute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, id]);
     return res.changes > 0;
   },
 
-  deleteUser(id: number): boolean {
-    const res = execute('DELETE FROM users WHERE id = ?', [id]);
+  async deleteUser(id: number): Promise<boolean> {
+    const res = await dbExecute('DELETE FROM users WHERE id = ?', [id]);
     return res.changes > 0;
+  },
+
+  async getKv<T>(key: string): Promise<T | null> {
+    const row = await dbQueryOne('SELECT value_json, expires_at FROM app_kv WHERE key = ?', [key]);
+    if (!row) return null;
+    if (typeof row.expires_at === 'string' && row.expires_at.length > 0) {
+      if (Date.parse(row.expires_at) <= Date.now()) {
+        return null;
+      }
+    }
+    try {
+      return JSON.parse(String(row.value_json)) as T;
+    } catch {
+      return null;
+    }
+  },
+
+  async setKv(key: string, value: unknown, ttlMs?: number | null): Promise<void> {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const expiresIso = typeof ttlMs === 'number' && ttlMs > 0 ? new Date(nowMs + ttlMs).toISOString() : null;
+    await dbExecute(
+      `INSERT INTO app_kv (key, value_json, expires_at, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET
+         value_json = excluded.value_json,
+         expires_at = excluded.expires_at,
+         updated_at = excluded.updated_at`,
+      [key, JSON.stringify(value), expiresIso, nowIso],
+    );
+  },
+
+  async deleteKv(key: string): Promise<void> {
+    await dbExecute('DELETE FROM app_kv WHERE key = ?', [key]);
+  },
+
+  async listKvByPrefix<T>(prefix: string): Promise<Array<{ key: string; value: T }>> {
+    const rows = await dbQueryAll('SELECT key, value_json, expires_at FROM app_kv WHERE key LIKE ?', [
+      `${prefix}%`,
+    ]);
+    const nowMs = Date.now();
+    const result: Array<{ key: string; value: T }> = [];
+    for (const row of rows) {
+      if (typeof row.expires_at === 'string' && row.expires_at.length > 0 && Date.parse(row.expires_at) <= nowMs) {
+        continue;
+      }
+      try {
+        result.push({ key: String(row.key), value: JSON.parse(String(row.value_json)) as T });
+      } catch {
+        // skip corrupted row
+      }
+    }
+    return result;
   },
 };

@@ -2,28 +2,43 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
-import { initDatabase } from './db/database.js';
+import { getDatabaseInfo, initDatabase } from './db/database.js';
 import { loadKnowledgeBase } from './ai/knowledge.js';
 import { webhooksRouter, type RequestWithRawBody } from './routes/webhooks.js';
 import { authRouter } from './routes/auth.js';
 import { apiRouter } from './routes/api.js';
-import { attachCurrentUser, ensureDefaultAdminUser } from './auth/auth.js';
+import { attachCurrentUser, ensureDefaultAdminUser, ensureSessionSecret } from './auth/auth.js';
 import { HttpError } from './services/hitl.js';
+
+function isAllowedOrigin(origin: string): boolean {
+  if (!origin) return false;
+  if (
+    origin.startsWith('chrome-extension://') ||
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+    config.corsAllowedOrigins.includes(origin)
+  ) {
+    return true;
+  }
+  if (config.vercelUrl && origin === `https://${config.vercelUrl}`) {
+    return true;
+  }
+  if (config.isServerless && /^https:\/\/[a-z0-9.-]+\.vercel\.app$/i.test(origin)) {
+    return true;
+  }
+  return false;
+}
 
 export async function createApp(options?: { dbPath?: string }) {
   await initDatabase(options?.dbPath);
   loadKnowledgeBase();
-  ensureDefaultAdminUser();
+  await ensureSessionSecret();
+  await ensureDefaultAdminUser();
 
   const app = express();
   app.set('trust proxy', 1);
   app.use((req, res, next) => {
     const origin = req.header('origin') ?? '';
-    if (
-      origin.startsWith('chrome-extension://') ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
-      (origin && config.corsAllowedOrigins.includes(origin))
-    ) {
+    if (isAllowedOrigin(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -46,7 +61,7 @@ export async function createApp(options?: { dbPath?: string }) {
   );
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, uptimeSec: Math.round(process.uptime()) });
+    res.json({ ok: true, uptimeSec: Math.round(process.uptime()), storage: getDatabaseInfo() });
   });
 
   app.use('/webhooks', webhooksRouter);
