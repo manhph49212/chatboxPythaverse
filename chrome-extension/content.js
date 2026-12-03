@@ -120,6 +120,129 @@
     return root;
   }
 
+  function isIgnoredUiLabel(txt) {
+    if (!txt) return true;
+    const clean = txt.trim();
+    if (clean.length < 2 || clean.length > 80) return true;
+    return /^(Hộp thư|Inbox|Tất cả|All|Tất cả tin nhắn|All messages|Chưa đọc|Unread|Xong|Done|Spam|Chi tiết|Details|Giới thiệu|About|Thông tin liên hệ|Contact info|Xem trang cá nhân|View profile|Facebook|Instagram|Messenger|WhatsApp|Telegram|Zalo|Đang hoạt động|Active now|Hoạt động\b|Active\b|Ghi chú|Notes|Nhãn|Labels)$/i.test(
+      clean,
+    );
+  }
+
+  function isCustomerFacebookHref(href) {
+    if (!href) return false;
+    try {
+      const u = new URL(href, location.origin);
+      if (!/(?:^|\.)(facebook\.com|fb\.com)$/i.test(u.hostname)) return false;
+      const p = u.pathname.toLowerCase();
+      if (
+        p === '/' ||
+        /^\/(latest|messages|inbox|help|policies|settings|business|privacy|ads|legal|notifications|pages)\b/.test(p)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function extractCustomerProfile(shadowHost, displayName, composerRect) {
+    const profile = {};
+    if (displayName && !/^(User |Khách |Phụ huynh \()/i.test(displayName)) {
+      profile.parentName = displayName;
+    }
+
+    const panelLeft = Math.max((composerRect ? composerRect.right : window.innerWidth * 0.62) - 20, window.innerWidth * 0.6);
+    if (window.innerWidth < 760) {
+      return profile;
+    }
+
+    // 1. Facebook Profile URL inside right-side customer details panel
+    const anchors = Array.from(document.querySelectorAll('a[href*="facebook.com"], a[href*="fb.com"]'));
+    for (const a of anchors) {
+      if (shadowHost && shadowHost.contains(a)) continue;
+      if (!isVisible(a)) continue;
+      const rect = a.getBoundingClientRect();
+      if (rect.left < panelLeft || rect.top < 56) continue;
+      if (isCustomerFacebookHref(a.href)) {
+        profile.profileUrl = a.href;
+        break;
+      }
+    }
+
+    // 2. Visible bio / hometown / birthday / phone / email inside right-side customer panel
+    const candidates = Array.from(document.querySelectorAll('span, div, p, li, a'));
+    const seen = new Set();
+    const noteParts = [];
+
+    for (const el of candidates) {
+      if (shadowHost && shadowHost.contains(el)) continue;
+      if (!isVisible(el)) continue;
+      if (el.closest('nav, [role="navigation"], [contenteditable="true"], textarea, input')) continue;
+
+      const rect = el.getBoundingClientRect();
+      if (rect.left < panelLeft || rect.top < 56 || rect.height > 120) continue;
+      if (el.querySelector('span[dir="auto"], div[dir="auto"]')) continue;
+
+      const txt = cleanMessageText(el.innerText || el.textContent || '');
+      if (!txt || txt.length < 3 || txt.length > 160 || seen.has(txt)) continue;
+      seen.add(txt);
+
+      const hometownMatch = txt.match(
+        /^(?:Sống tại|Đến từ|Quê quán|Quê|Thành phố|Nơi ở|Lives in|From|Hometown|City)\s*[:\-]?\s*(.+)$/i,
+      );
+      if (hometownMatch && !profile.hometown) {
+        const val = hometownMatch[1].trim().replace(/^\b(?:tại|ở)\s+/i, '');
+        if (val.length >= 2 && val.length <= 100) {
+          profile.hometown = val;
+        }
+        continue;
+      }
+
+      const ageMatch = txt.match(
+        /^(?:Sinh nhật|Ngày sinh|Sinh năm|Tuổi|Birthday|Born|Birth year)\s*[:\-]?\s*(.+)$/i,
+      );
+      if (ageMatch && !profile.age) {
+        const val = ageMatch[1].trim();
+        const yearHit = val.match(/\b(19[5-9]\d|200[0-6])\b/);
+        if (yearHit) {
+          const yr = Number.parseInt(yearHit[1], 10);
+          const yrs = new Date().getFullYear() - yr;
+          profile.age = yrs >= 18 && yrs <= 80 ? `${val} (${yrs} tuổi)` : val;
+        } else if (val.length >= 2 && val.length <= 60) {
+          profile.age = val;
+        }
+        continue;
+      }
+
+      if (!profile.phone) {
+        const phoneHit = txt.match(/(?:\+84|0)(?:3|5|7|8|9)\d(?:[\s.-]?\d){7}/);
+        if (phoneHit) {
+          profile.phone = phoneHit[0].replace(/[\s.-]+/g, '');
+        }
+      }
+
+      if (!profile.email) {
+        const emailHit = txt.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+        if (emailHit) {
+          profile.email = emailHit[0];
+        }
+      }
+
+      const workMatch = txt.match(/^(?:Làm việc tại|Từng học tại|Học tại|Works at|Studied at)\s+(.+)$/i);
+      if (workMatch && noteParts.length < 2) {
+        noteParts.push(txt);
+      }
+    }
+
+    if (noteParts.length > 0 && !profile.notes) {
+      profile.notes = noteParts.join(' · ').slice(0, 220);
+    }
+
+    return profile;
+  }
+
   function extractThreadIdentity(shadowHost, root) {
     const info = detectPlatformInfo();
     const url = new URL(location.href);
@@ -134,34 +257,76 @@
       threadId = location.hash.replace(/^#/, '');
     }
 
-    // Try extracting contact/parent name from top area of conversation pane
     let displayName = '';
-    const headerSelectors = [
-      'header h1',
-      'header h2',
-      'header [dir="auto"]',
-      '[data-testid="conversation-info-header-chat-title"]',
-      '.chat-info-header .title',
-      '.header-title',
-      'h2[dir="auto"]',
-      'h3[dir="auto"]',
-    ];
 
-    const rootRect = root.getBoundingClientRect();
-    for (const sel of headerSelectors) {
-      const els = Array.from(root.querySelectorAll(sel));
-      for (const el of els) {
+    // 1. Check active/selected sidebar row matching threadId or aria-selected
+    const sidebarCandidates = Array.from(
+      document.querySelectorAll('[aria-selected="true"], a[href*="selected_item_id"], a[href*="/t/"]'),
+    );
+    for (const el of sidebarCandidates) {
+      if (shadowHost && shadowHost.contains(el)) continue;
+      if (!isVisible(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.left > window.innerWidth * 0.34 || rect.top < 56) continue;
+      const href = el.getAttribute('href') || '';
+      const isMatch =
+        el.getAttribute('aria-selected') === 'true' ||
+        (threadId && href.includes(threadId));
+      if (!isMatch) continue;
+      const firstLine = cleanMessageText((el.innerText || '').split('\n')[0] || '');
+      if (!isIgnoredUiLabel(firstLine)) {
+        displayName = firstLine;
+        break;
+      }
+    }
+
+    // 2. Check right-hand customer profile panel heading (often shows full Facebook name cleanly)
+    if (!displayName) {
+      const rightHeadings = Array.from(
+        document.querySelectorAll('h1, h2, h3, [role="heading"], a[href*="facebook.com"]'),
+      );
+      for (const el of rightHeadings) {
         if (shadowHost && shadowHost.contains(el)) continue;
         if (!isVisible(el)) continue;
-        const r = el.getBoundingClientRect();
-        if (r.top > rootRect.top + 130) continue;
-        const txt = cleanMessageText(el.innerText || el.textContent || '');
-        if (txt && txt.length >= 2 && txt.length <= 80 && !/^(Hộp thư|Inbox|Tất cả|All|Messenger|WhatsApp|Telegram|Zalo)$/i.test(txt)) {
-          displayName = txt.split('\n')[0].trim();
+        const rect = el.getBoundingClientRect();
+        if (rect.left < window.innerWidth * 0.6 || rect.top < 56 || rect.top > 280) continue;
+        const txt = cleanMessageText((el.innerText || '').split('\n')[0] || '');
+        if (!isIgnoredUiLabel(txt)) {
+          displayName = txt;
           break;
         }
       }
-      if (displayName) break;
+    }
+
+    // 3. Fallback to center conversation pane header
+    if (!displayName) {
+      const headerSelectors = [
+        '[data-testid="conversation-info-header-chat-title"]',
+        'header h1',
+        'header h2',
+        'header [dir="auto"]',
+        '.chat-info-header .title',
+        '.header-title',
+        'h2[dir="auto"]',
+        'h3[dir="auto"]',
+      ];
+
+      const rootRect = root.getBoundingClientRect();
+      for (const sel of headerSelectors) {
+        const els = Array.from(root.querySelectorAll(sel));
+        for (const el of els) {
+          if (shadowHost && shadowHost.contains(el)) continue;
+          if (!isVisible(el)) continue;
+          const r = el.getBoundingClientRect();
+          if (r.top > rootRect.top + 140) continue;
+          const txt = cleanMessageText((el.innerText || el.textContent || '').split('\n')[0] || '');
+          if (!isIgnoredUiLabel(txt)) {
+            displayName = txt;
+            break;
+          }
+        }
+        if (displayName) break;
+      }
     }
 
     if (!threadId) {
@@ -187,6 +352,7 @@
     const identity = extractThreadIdentity(shadowHost, root);
 
     const composerRect = composer ? composer.getBoundingClientRect() : null;
+    const parentProfile = extractCustomerProfile(shadowHost, identity.displayName, composerRect);
     const colLeft = composerRect ? composerRect.left - 45 : window.innerWidth * 0.24;
     const colRight = composerRect ? composerRect.right + 45 : window.innerWidth * 0.82;
     const colBottom = composerRect ? composerRect.top + 8 : window.innerHeight - 60;
@@ -250,6 +416,7 @@
 
     return {
       ...identity,
+      parentProfile,
       platform: identity.platformLabel,
       questionText: lastParent ? lastParent.text : '',
       messages: recent,
@@ -592,11 +759,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.4 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.5 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.4</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.5</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -692,13 +859,13 @@
     function setConnectionState(ok, errorMsg = '') {
       lastConnectionOk = ok;
       if (!ok) {
-        fabBtn.textContent = '🤖 AIROC v1.4 · ⚠️ Lỗi nối';
+        fabBtn.textContent = '🤖 AIROC v1.5 · ⚠️ Lỗi nối';
         fabBtn.style.background = 'linear-gradient(135deg, #dc2626, #ea580c)';
         syncStatusText.textContent = `🔴 ${errorMsg || 'Chưa nối được Dashboard'}`;
         return;
       }
       fabBtn.style.background = '';
-      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.4 · Auto' : '🤖 AIROC v1.4';
+      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.5 · Auto' : '🤖 AIROC v1.5';
       if (syncStatusText.textContent.startsWith('🔴')) {
         syncStatusText.textContent = autoSyncEnabled
           ? '🟢 Tự động đẩy tin về Dashboard'
@@ -711,7 +878,7 @@
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
         if (lastConnectionOk) {
-          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.4 · Auto' : '🤖 AIROC v1.4';
+          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.5 · Auto' : '🤖 AIROC v1.5';
           syncStatusText.textContent = autoSyncEnabled
             ? '🟢 Tự động đẩy tin về Dashboard'
             : '⏸️ Đang tắt tự động đồng bộ';
@@ -898,6 +1065,7 @@
           threadId: ctx.threadId,
           displayName: ctx.displayName,
           threadUrl: ctx.threadUrl,
+          parentProfile: ctx.parentProfile,
           messages: unsynced,
           immediate: true,
         },
@@ -1010,6 +1178,7 @@
           threadId: ctx.threadId,
           displayName: ctx.displayName,
           threadUrl: ctx.threadUrl,
+          parentProfile: ctx.parentProfile,
           messages: latestContextMessages,
           questionText: q,
           instruction: instructionInput.value.trim(),

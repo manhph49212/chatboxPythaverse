@@ -250,12 +250,21 @@ function renderConversationList() {
         conv.claimedBy && conv.claimedBy.userId !== state.currentUser?.id
           ? `<div class="presence-tag">👀 ${esc(conv.claimedBy.displayName)} đang xem</div>`
           : '';
+      const p = conv.parentProfile || {};
+      const miniTags = [
+        p.hometown ? `📍 ${esc(p.hometown)}` : '',
+        p.age ? `🎂 ${esc(p.age)}` : '',
+        p.childAge ? `🧒 Bé ${esc(p.childAge)}` : '',
+      ].filter(Boolean);
+      const profileLine =
+        miniTags.length > 0 ? `<div class="conv-profile-line">${miniTags.join(' · ')}</div>` : '';
       return `
         <div class="conv-item ${selected}" data-conv-id="${conv.id}">
           <div class="conv-top">
             <span class="conv-name">${esc(conv.displayName)}</span>
             ${pendingBadge}
           </div>
+          ${profileLine}
           <div class="conv-preview">${esc(conv.lastMessagePreview || '')}</div>
           ${claimTag}
           <div class="conv-meta">
@@ -292,6 +301,9 @@ async function selectConversation(convId, preserveDraftIfSame = false) {
     prevPending.status === nextPending.status;
 
   state.selectedDetail = detail;
+  if (prevId !== convId) {
+    $('#profile-editor-form')?.classList.add('hidden');
+  }
   renderChatDetail();
   if (!isEditingSameDraft) {
     renderDraftReview();
@@ -320,19 +332,55 @@ function renderChatDetail() {
   }
 
   const { conversation, messages, drafts } = detail;
+  const p = conversation.parentProfile || {};
   const openOrigLink = conversation.threadUrl
-    ? `<a class="btn btn-outline thread-link" href="${esc(conversation.threadUrl)}" target="_blank" rel="noopener">🔗 Mở hội thoại gốc</a>`
+    ? `<a class="btn btn-outline thread-link" href="${esc(conversation.threadUrl)}" target="_blank" rel="noopener">🔗 Mở chat gốc</a>`
     : '';
+  const fbProfileLink = p.profileUrl
+    ? `<a class="btn btn-outline thread-link" href="${esc(p.profileUrl)}" target="_blank" rel="noopener">👤 Trang FB</a>`
+    : '';
+  const chips = [
+    p.age ? `<span class="profile-chip">🎂 ${esc(p.age)}</span>` : '',
+    p.hometown ? `<span class="profile-chip">📍 ${esc(p.hometown)}</span>` : '',
+    p.childAge ? `<span class="profile-chip">🧒 Bé ${esc(p.childAge)}</span>` : '',
+    p.phone ? `<span class="profile-chip">📞 ${esc(p.phone)}</span>` : '',
+    p.email ? `<span class="profile-chip">✉️ ${esc(p.email)}</span>` : '',
+    p.notes ? `<span class="profile-chip">📝 ${esc(p.notes)}</span>` : '',
+  ].filter(Boolean);
+  const chipsHtml =
+    chips.length > 0
+      ? `<div class="profile-chips">${chips.join('')}</div>`
+      : `<div class="profile-chips"><span class="profile-chip profile-chip-muted">Chưa rõ tuổi / quê quán — bấm ✏️ Hồ sơ hoặc 👤 Trang FB để bổ sung</span></div>`;
+
   header.innerHTML = `
-    <div>
+    <div style="min-width:0;flex:1;">
       <strong>${esc(conversation.displayName)}</strong>
       <div class="muted">ID: ${esc(conversation.externalUserId)}</div>
+      ${chipsHtml}
     </div>
     <div class="chat-header-actions">
+      <button id="btn-toggle-profile" type="button" class="btn btn-outline" style="padding:5px 9px;font-size:12px;">✏️ Hồ sơ</button>
+      ${fbProfileLink}
       ${openOrigLink}
       ${channelBadge(conversation)}
     </div>
   `;
+  $('#btn-toggle-profile')?.addEventListener('click', () => {
+    const form = $('#profile-editor-form');
+    if (!form) return;
+    if (form.classList.contains('hidden')) {
+      $('#prof-name').value = conversation.displayName || '';
+      $('#prof-age').value = p.age || '';
+      $('#prof-hometown').value = p.hometown || '';
+      $('#prof-child-age').value = p.childAge || '';
+      $('#prof-phone').value = p.phone || '';
+      $('#prof-url').value = p.profileUrl || '';
+      $('#prof-notes').value = p.notes || '';
+      form.classList.remove('hidden');
+    } else {
+      form.classList.add('hidden');
+    }
+  });
   manualForm.classList.remove('hidden');
 
   const pendingDraft = (drafts || []).find((d) => d.status === 'pending');
@@ -751,6 +799,40 @@ function setupEvents() {
     }
     await navigator.clipboard.writeText(val);
     showToast('Đã copy Bridge API Key!', 'success');
+  });
+
+  $('#prof-cancel-btn')?.addEventListener('click', () => {
+    $('#profile-editor-form')?.classList.add('hidden');
+  });
+
+  $('#profile-editor-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.selectedConvId) return;
+    const displayName = $('#prof-name').value.trim();
+    const parentProfile = {
+      parentName: displayName || undefined,
+      age: $('#prof-age').value.trim() || undefined,
+      hometown: $('#prof-hometown').value.trim() || undefined,
+      childAge: $('#prof-child-age').value.trim() || undefined,
+      phone: $('#prof-phone').value.trim() || undefined,
+      profileUrl: $('#prof-url').value.trim() || undefined,
+      notes: $('#prof-notes').value.trim() || undefined,
+    };
+    try {
+      const res = await api(`/api/conversations/${state.selectedConvId}/profile`, {
+        method: 'POST',
+        body: JSON.stringify({ displayName, parentProfile }),
+      });
+      if (state.selectedDetail && res.conversation) {
+        state.selectedDetail.conversation = res.conversation;
+      }
+      $('#profile-editor-form')?.classList.add('hidden');
+      renderChatDetail();
+      await loadConversations();
+      showToast('Đã lưu hồ sơ phụ huynh vào cơ sở dữ liệu!', 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   });
 
   // Filters

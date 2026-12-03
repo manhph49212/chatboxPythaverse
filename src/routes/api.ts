@@ -4,6 +4,7 @@ import { getChannelsStatus } from '../channels/registry.js';
 import { getExtensionBridgeStatus, recordExtensionHeartbeat } from '../channels/extension.js';
 import { getDatabaseInfo } from '../db/database.js';
 import { repository } from '../db/repository.js';
+import { sanitizeParentProfile } from '../services/profile-extractor.js';
 import { getKnowledgeSummary } from '../ai/knowledge.js';
 import { registerSseClient, broadcastEvent } from '../services/realtime.js';
 import {
@@ -152,6 +153,28 @@ apiRouter.post(
     const id = parseIdParam(req.params.id);
     await releaseConversation(id, req.currentUser?.id);
     res.json({ ok: true });
+  }),
+);
+
+apiRouter.post(
+  '/conversations/:id/profile',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const body = (req.body ?? {}) as {
+      displayName?: string;
+      parentProfile?: unknown;
+    };
+    const sanitized = sanitizeParentProfile(body.parentProfile) ?? {};
+    const updated = await repository.updateConversationProfile(id, {
+      displayName: typeof body.displayName === 'string' ? body.displayName : undefined,
+      parentProfile: sanitized,
+    });
+    if (!updated) {
+      throw new HttpError(404, `Không tìm thấy hội thoại #${id}`);
+    }
+    broadcastEvent('conversation_updated', { conversation: updated });
+    res.json({ ok: true, conversation: updated });
   }),
 );
 
@@ -407,6 +430,7 @@ apiRouter.post(
       displayName?: string;
       parentName?: string;
       threadUrl?: string;
+      parentProfile?: unknown;
       messages?: Array<{ role?: string; text?: string; externalMessageId?: string }>;
       questionText?: string;
       instruction?: string;
@@ -432,6 +456,7 @@ apiRouter.post(
         externalUserId: threadId,
         displayName,
         threadUrl: body.threadUrl ?? null,
+        parentProfile: sanitizeParentProfile(body.parentProfile),
         text: lastText,
         externalMessageId: extId,
         timestampMs: Date.now(),
@@ -529,6 +554,7 @@ apiRouter.post(
       threadId?: string;
       displayName?: string;
       threadUrl?: string;
+      parentProfile?: unknown;
       messages?: Array<{ externalMessageId?: string; role?: string; text?: string }>;
       immediate?: boolean;
     };
@@ -551,6 +577,7 @@ apiRouter.post(
     let skippedCount = 0;
     let lastResult: Awaited<ReturnType<typeof handleIncomingMessage>> | null = null;
     const baseNow = Date.now();
+    const bridgeProfile = sanitizeParentProfile(body.parentProfile);
 
     for (let i = 0; i < incomingList.length; i += 1) {
       const item = incomingList[i];
@@ -569,6 +596,7 @@ apiRouter.post(
           externalUserId: threadId,
           displayName,
           threadUrl: body.threadUrl ?? null,
+          parentProfile: bridgeProfile,
           text,
           externalMessageId: extId,
           timestampMs: baseNow - (incomingList.length - 1 - i) * 500,

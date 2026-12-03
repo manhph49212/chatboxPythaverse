@@ -27,6 +27,7 @@ import {
   handleIncomingMessage,
   HttpError,
 } from '../src/services/hitl.js';
+import { extractProfileFromText } from '../src/services/profile-extractor.js';
 
 async function run() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'airoc-smoke-'));
@@ -41,6 +42,16 @@ async function run() {
     assert.equal(summary.sourceFiles.length, 11, 'All 11 extracted source files should be present');
     assert.ok(markdown.includes('Clarification 25/11'), 'Should include 25-Nov clarifications');
     assert.ok(markdown.includes('USD 200'), 'Should include international fee info');
+
+    // 1b. Parent profile text extraction check
+    const extractedProf = extractProfileFromText(
+      'Chào ad, mình tên Thu Hà, sinh năm 1990 ở Hải Phòng, con mình 10 tuổi, sđt 0912345678.',
+    );
+    assert.equal(extractedProf.parentName, 'Thu Hà');
+    assert.equal(extractedProf.hometown, 'Hải Phòng');
+    assert.equal(extractedProf.childAge, '10 tuổi');
+    assert.equal(extractedProf.phone, '0912345678');
+    assert.ok(extractedProf.age?.includes('1990'));
 
     // 2. Database initialization & PostgreSQL placeholder/SSL helper check
     assert.equal(
@@ -517,6 +528,11 @@ async function run() {
           threadId: '100074725565183',
           displayName: 'Chị Mai (Facebook)',
           threadUrl: 'https://business.facebook.com/latest/inbox/all/?selected_item_id=100074725565183',
+          parentProfile: {
+            parentName: 'Chị Mai (Facebook)',
+            hometown: 'Hà Nội',
+            profileUrl: 'https://www.facebook.com/100074725565183',
+          },
           messages: [
             {
               externalMessageId: 'ext_msg_fb_1',
@@ -594,12 +610,43 @@ async function run() {
       const convDetailAfterAck = (await (
         await fetch(`${baseUrl}/api/conversations/${incJson.conversationId}`, { headers: { Cookie: sessionCookie } })
       ).json()) as {
-        conversation: { threadUrl: string | null };
+        conversation: {
+          threadUrl: string | null;
+          parentProfile?: { hometown?: string; childAge?: string; profileUrl?: string; age?: string } | null;
+        };
         messages: Array<{ direction: string; metadata: { deliveryStatus?: string } | null }>;
       };
       assert.ok(convDetailAfterAck.conversation.threadUrl?.includes('100074725565183'));
+      assert.equal(convDetailAfterAck.conversation.parentProfile?.hometown, 'Hà Nội');
+      assert.equal(convDetailAfterAck.conversation.parentProfile?.childAge, '12 tuổi');
+      assert.equal(
+        convDetailAfterAck.conversation.parentProfile?.profileUrl,
+        'https://www.facebook.com/100074725565183',
+      );
       const lastOutbound = convDetailAfterAck.messages.find((m) => m.direction === 'outbound');
       assert.equal(lastOutbound?.metadata?.deliveryStatus, 'sent');
+
+      // Manual profile update endpoint persists edited fields
+      const profSaveRes = await fetch(`${baseUrl}/api/conversations/${incJson.conversationId}/profile`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          displayName: 'Nguyễn Thị Mai',
+          parentProfile: {
+            parentName: 'Nguyễn Thị Mai',
+            age: '37 tuổi',
+            hometown: 'Phú Thọ',
+            childAge: '12 tuổi',
+          },
+        }),
+      });
+      assert.equal(profSaveRes.status, 200);
+      const profSaveJson = (await profSaveRes.json()) as {
+        conversation: { displayName: string; parentProfile?: { age?: string; hometown?: string } | null };
+      };
+      assert.equal(profSaveJson.conversation.displayName, 'Nguyễn Thị Mai');
+      assert.equal(profSaveJson.conversation.parentProfile?.age, '37 tuổi');
+      assert.equal(profSaveJson.conversation.parentProfile?.hometown, 'Phú Thọ');
 
       (config as { bridgeApiKey: string }).bridgeApiKey = prevBridgeKey;
     } finally {

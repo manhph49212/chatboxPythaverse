@@ -23,6 +23,17 @@ export interface Citation {
   excerpt: string;
 }
 
+export interface ParentProfile {
+  parentName?: string | null;
+  age?: string | null;
+  hometown?: string | null;
+  childAge?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  profileUrl?: string | null;
+  notes?: string | null;
+}
+
 export interface NormalizedIncomingMessage {
   channel: ChannelType;
   externalUserId: string;
@@ -34,6 +45,7 @@ export interface NormalizedIncomingMessage {
   echoMetadata?: string;
   simulatedChannel?: PlatformType;
   threadUrl?: string | null;
+  parentProfile?: ParentProfile | null;
   rawPayload?: unknown;
 }
 
@@ -71,6 +83,7 @@ export interface ConversationRecord {
   displayName: string;
   simulatedChannel: PlatformType | null;
   threadUrl: string | null;
+  parentProfile?: ParentProfile | null;
   lastInboundAt: string | null;
   lastMessagePreview: string | null;
   unreadCount: number;

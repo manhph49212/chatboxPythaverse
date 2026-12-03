@@ -67,6 +67,39 @@
           <div id="chat-header" class="chat-header">
             <div class="empty-state-inline">Chọn một hội thoại bên trái để xem chi tiết</div>
           </div>
+          <form id="profile-editor-form" class="profile-editor hidden">
+            <div class="profile-editor-grid">
+              <label>
+                <span>Tên phụ huynh</span>
+                <input id="prof-name" type="text" placeholder="Họ tên phụ huynh" />
+              </label>
+              <label>
+                <span>Tuổi / Năm sinh PH</span>
+                <input id="prof-age" type="text" placeholder="vd: 36 tuổi / 1990" />
+              </label>
+              <label>
+                <span>Quê quán / Nơi ở</span>
+                <input id="prof-hometown" type="text" placeholder="vd: Hà Nội, Hải Phòng" />
+              </label>
+              <label>
+                <span>Tuổi bé</span>
+                <input id="prof-child-age" type="text" placeholder="vd: 10 tuổi" />
+              </label>
+              <label>
+                <span>Số điện thoại</span>
+                <input id="prof-phone" type="text" placeholder="09xx..." />
+              </label>
+              <label>
+                <span>Link trang cá nhân FB</span>
+                <input id="prof-url" type="url" placeholder="https://facebook.com/..." />
+              </label>
+            </div>
+            <div class="profile-editor-foot">
+              <input id="prof-notes" type="text" placeholder="Ghi chú thêm (vd: trường học, công việc, đội thi)..." style="flex:1;" />
+              <button type="submit" class="btn btn-primary" style="padding:5px 12px;font-size:12px;">💾 Lưu hồ sơ</button>
+              <button id="prof-cancel-btn" type="button" class="btn btn-secondary" style="padding:5px 10px;font-size:12px;">Đóng</button>
+            </div>
+          </form>
           <div id="chat-messages" class="chat-messages"></div>
           <form id="manual-reply-form" class="manual-reply-bar hidden">
             <input

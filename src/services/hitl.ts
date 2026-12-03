@@ -4,6 +4,8 @@ import { getChannelAdapter } from '../channels/registry.js';
 import { generateAiDraft } from '../ai/gemini.js';
 import { broadcastEvent } from './realtime.js';
 import { releaseConversation } from './presence.js';
+import { extractProfileFromText } from './profile-extractor.js';
+import { mergeParentProfile } from '../db/repository.js';
 import type {
   ApprovedFaqRecord,
   BridgeOutboxItem,
@@ -93,12 +95,20 @@ export async function handleIncomingMessage(
     return { deduplicated: false, conversation: refreshedConv, message: savedMsg };
   }
 
+  const extractedProfile = extractProfileFromText(msg.text);
+  const combinedProfile = mergeParentProfile(extractedProfile, msg.parentProfile, false);
+  const resolvedDisplayName =
+    msg.displayName && !/^(User |Khách |Phụ huynh \()/.test(msg.displayName)
+      ? msg.displayName
+      : combinedProfile?.parentName || msg.displayName;
+
   const conversation = await repository.upsertConversation({
     channel: msg.channel,
     externalUserId: msg.externalUserId,
-    displayName: msg.displayName,
+    displayName: resolvedDisplayName,
     simulatedChannel: msg.simulatedChannel ?? null,
     threadUrl: msg.threadUrl ?? null,
+    parentProfile: combinedProfile,
     inboundAt: timestampIso,
     preview: msg.text.slice(0, 140),
     incrementUnread: true,

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   display_name TEXT NOT NULL,
   simulated_channel TEXT,
   thread_url TEXT,
+  profile_json TEXT,
   last_inbound_at TEXT,
   last_message_preview TEXT,
   unread_count INTEGER NOT NULL DEFAULT 0,
@@ -18,6 +19,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 );
 
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS thread_url TEXT;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS profile_json TEXT;
 
 CREATE TABLE IF NOT EXISTS messages (
   id BIGSERIAL PRIMARY KEY,

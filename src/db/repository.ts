@@ -11,12 +11,61 @@ import type {
   DraftStatus,
   MessageDirection,
   MessageRecord,
+  ParentProfile,
   PlatformType,
   PublicUser,
   SenderType,
   UserRecord,
   UserRole,
 } from '../types.js';
+
+function parseParentProfile(raw: unknown): ParentProfile | null {
+  if (typeof raw !== 'string' || raw.trim().length === 0) return null;
+  try {
+    const parsed = JSON.parse(raw) as ParentProfile;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function mergeParentProfile(
+  existing: ParentProfile | null | undefined,
+  incoming: ParentProfile | null | undefined,
+  overwrite = false,
+): ParentProfile | null {
+  const keys: Array<keyof ParentProfile> = [
+    'parentName',
+    'age',
+    'hometown',
+    'childAge',
+    'phone',
+    'email',
+    'profileUrl',
+    'notes',
+  ];
+  const merged: ParentProfile = {};
+  for (const k of keys) {
+    const prevVal = typeof existing?.[k] === 'string' ? existing[k]!.trim() : '';
+    const nextVal = typeof incoming?.[k] === 'string' ? incoming[k]!.trim() : '';
+    if (overwrite) {
+      if (nextVal) {
+        merged[k] = nextVal;
+      }
+    } else {
+      const val = k === 'profileUrl' ? nextVal || prevVal : prevVal || nextVal;
+      if (val) {
+        merged[k] = val;
+      }
+    }
+  }
+  return Object.keys(merged).length > 0 ? merged : null;
+}
+
+function isPlaceholderDisplayName(name: string): boolean {
+  const s = name.trim();
+  return !s || s.startsWith('User ') || s.startsWith('Khách ') || s.startsWith('Phụ huynh (');
+}
 
 function mapConversation(row: Record<string, unknown>): ConversationRecord {
   return {
@@ -26,6 +75,7 @@ function mapConversation(row: Record<string, unknown>): ConversationRecord {
     displayName: String(row.display_name),
     simulatedChannel: (row.simulated_channel as ConversationRecord['simulatedChannel']) ?? null,
     threadUrl: row.thread_url ? String(row.thread_url) : null,
+    parentProfile: parseParentProfile(row.profile_json),
     lastInboundAt: row.last_inbound_at ? String(row.last_inbound_at) : null,
     lastMessagePreview: row.last_message_preview ? String(row.last_message_preview) : null,
     unreadCount: Number(row.unread_count ?? 0),
@@ -156,6 +206,7 @@ export const repository = {
     displayName: string;
     simulatedChannel?: PlatformType | null;
     threadUrl?: string | null;
+    parentProfile?: ParentProfile | null;
     inboundAt?: string | null;
     preview?: string;
     incrementUnread?: boolean;
@@ -167,10 +218,15 @@ export const repository = {
     );
 
     if (existing) {
+      const existingName = String(existing.display_name ?? '');
+      const candidateName = (input.displayName || input.parentProfile?.parentName || '').trim();
       const nextDisplayName =
-        input.displayName && !input.displayName.startsWith('User ') && !input.displayName.startsWith('Khách ')
-          ? input.displayName
-          : String(existing.display_name);
+        candidateName && !isPlaceholderDisplayName(candidateName)
+          ? candidateName
+          : existingName;
+      const existingProfile = parseParentProfile(existing.profile_json);
+      const mergedProfile = mergeParentProfile(existingProfile, input.parentProfile, false);
+      const profileJson = mergedProfile ? JSON.stringify(mergedProfile) : null;
       const nextUnread = input.incrementUnread
         ? Number(existing.unread_count ?? 0) + 1
         : Number(existing.unread_count ?? 0);
@@ -179,6 +235,7 @@ export const repository = {
          SET display_name = ?,
              simulated_channel = COALESCE(?, simulated_channel),
              thread_url = COALESCE(?, thread_url),
+             profile_json = ?,
              last_inbound_at = COALESCE(?, last_inbound_at),
              last_message_preview = COALESCE(?, last_message_preview),
              unread_count = ?,
@@ -188,6 +245,7 @@ export const repository = {
           nextDisplayName,
           input.simulatedChannel ?? null,
           input.threadUrl ?? null,
+          profileJson,
           input.inboundAt ?? null,
           input.preview ?? null,
           nextUnread,
@@ -198,17 +256,25 @@ export const repository = {
       return (await this.getConversationById(Number(existing.id)))!;
     }
 
+    const initialProfile = mergeParentProfile(null, input.parentProfile, true);
+    const initialName =
+      (input.displayName && !isPlaceholderDisplayName(input.displayName)
+        ? input.displayName
+        : input.parentProfile?.parentName || input.displayName) ||
+      `${input.channel}:${input.externalUserId}`;
+
     const newId = await dbInsert(
       `INSERT INTO conversations (
-        channel, external_user_id, display_name, simulated_channel, thread_url,
+        channel, external_user_id, display_name, simulated_channel, thread_url, profile_json,
         last_inbound_at, last_message_preview, unread_count, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.channel,
         input.externalUserId,
-        input.displayName || `${input.channel}:${input.externalUserId}`,
+        initialName,
         input.simulatedChannel ?? null,
         input.threadUrl ?? null,
+        initialProfile ? JSON.stringify(initialProfile) : null,
         input.inboundAt ?? null,
         input.preview ?? null,
         input.incrementUnread ? 1 : 0,
@@ -217,6 +283,26 @@ export const repository = {
       ],
     );
     return (await this.getConversationById(newId))!;
+  },
+
+  async updateConversationProfile(
+    conversationId: number,
+    input: { displayName?: string; parentProfile: ParentProfile },
+  ): Promise<ConversationRecord | null> {
+    const existing = await this.getConversationById(conversationId);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const cleanedProfile = mergeParentProfile(null, input.parentProfile, true);
+    const nextName = (input.displayName ?? '').trim() || cleanedProfile?.parentName || existing.displayName;
+    await dbExecute(
+      `UPDATE conversations
+       SET display_name = ?,
+           profile_json = ?,
+           updated_at = ?
+       WHERE id = ?`,
+      [nextName, cleanedProfile ? JSON.stringify(cleanedProfile) : null, now, conversationId],
+    );
+    return this.getConversationById(conversationId);
   },
 
   async getConversationById(id: number): Promise<ConversationRecord | null> {
@@ -254,9 +340,9 @@ export const repository = {
     if (filters?.search && filters.search.trim().length > 0) {
       const q = `%${filters.search.trim()}%`;
       clauses.push(
-        "(LOWER(c.display_name) LIKE LOWER(?) OR LOWER(c.external_user_id) LIKE LOWER(?) OR LOWER(COALESCE(c.last_message_preview, '')) LIKE LOWER(?))",
+        "(LOWER(c.display_name) LIKE LOWER(?) OR LOWER(c.external_user_id) LIKE LOWER(?) OR LOWER(COALESCE(c.last_message_preview, '')) LIKE LOWER(?) OR LOWER(COALESCE(c.profile_json, '')) LIKE LOWER(?))",
       );
-      params.push(q, q, q);
+      params.push(q, q, q, q);
     }
 
     const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
