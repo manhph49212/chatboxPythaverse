@@ -29,9 +29,81 @@ import {
   rejectDraft,
   sendManualReply,
 } from '../services/hitl.js';
-import type { BridgeOutboxStatus, ChannelType, PlatformType, UserRole } from '../types.js';
+import type {
+  BridgeOutboxStatus,
+  ChannelType,
+  IncomingImagePayload,
+  MessageRecord,
+  PlatformType,
+  UserRole,
+} from '../types.js';
 
 export const apiRouter = Router();
+
+const ALLOWED_IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_IMAGE_BYTES = 2_500_000;
+
+function parseImageDataUrl(raw: unknown): { mimeType: string; dataBase64: string; sizeBytes: number } | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$/i);
+  if (!match) return null;
+  let mimeType = match[1].toLowerCase();
+  if (mimeType === 'image/jpg') mimeType = 'image/jpeg';
+  if (!ALLOWED_IMAGE_MIME.has(mimeType)) return null;
+  const dataBase64 = match[2];
+  const sizeBytes = Buffer.from(dataBase64, 'base64').byteLength;
+  if (sizeBytes <= 0 || sizeBytes > MAX_IMAGE_BYTES) return null;
+  return { mimeType, dataBase64, sizeBytes };
+}
+
+function collectInboundImages(rawImages: unknown, singleImageDataUrl?: unknown): IncomingImagePayload[] {
+  const out: IncomingImagePayload[] = [];
+  const list = Array.isArray(rawImages) ? rawImages : [];
+  for (const item of list) {
+    if (out.length >= 3) break;
+    if (typeof item === 'string') {
+      const parsed = parseImageDataUrl(item);
+      if (parsed) out.push({ mimeType: parsed.mimeType, dataBase64: parsed.dataBase64 });
+    } else if (item && typeof item === 'object') {
+      const obj = item as { dataUrl?: unknown; mimeType?: unknown; dataBase64?: unknown };
+      if (typeof obj.dataUrl === 'string') {
+        const parsed = parseImageDataUrl(obj.dataUrl);
+        if (parsed) out.push({ mimeType: parsed.mimeType, dataBase64: parsed.dataBase64 });
+      } else if (typeof obj.mimeType === 'string' && typeof obj.dataBase64 === 'string') {
+        const parsed = parseImageDataUrl(`data:${obj.mimeType};base64,${obj.dataBase64}`);
+        if (parsed) out.push({ mimeType: parsed.mimeType, dataBase64: parsed.dataBase64 });
+      }
+    }
+  }
+  if (out.length < 3 && typeof singleImageDataUrl === 'string') {
+    const parsed = parseImageDataUrl(singleImageDataUrl);
+    if (parsed) out.push({ mimeType: parsed.mimeType, dataBase64: parsed.dataBase64 });
+  }
+  return out;
+}
+
+function sanitizeMessagesForClient(messages: MessageRecord[]): MessageRecord[] {
+  return messages.map((m) => {
+    const rawImgs = m.metadata?.images;
+    if (!Array.isArray(rawImgs) || rawImgs.length === 0) return m;
+    const stripped = rawImgs.map((img, index) => {
+      const obj = (img && typeof img === 'object' ? img : {}) as { mimeType?: string };
+      return {
+        index,
+        mimeType: obj.mimeType || 'image/jpeg',
+        url: `/api/messages/${m.id}/image/${index}`,
+      };
+    });
+    return {
+      ...m,
+      metadata: {
+        ...m.metadata,
+        images: stripped,
+      },
+    };
+  });
+}
 
 function asyncHandler(
   fn: (req: Request, res: Response, next: NextFunction) => Promise<void> | void,
@@ -125,9 +197,35 @@ apiRouter.get(
         ...(refreshed ?? conversation),
         claimedBy,
       },
-      messages,
+      messages: sanitizeMessagesForClient(messages),
       drafts,
     });
+  }),
+);
+
+apiRouter.get(
+  '/messages/:id/image/:idx',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const idxRaw = Array.isArray(req.params.idx) ? req.params.idx[0] : req.params.idx;
+    const idx = Number.parseInt(idxRaw ?? '', 10);
+    if (!Number.isFinite(idx) || idx < 0) {
+      throw new HttpError(400, 'Chỉ số ảnh không hợp lệ.');
+    }
+    const msg = await repository.getMessageById(id);
+    const rawImgs = msg?.metadata?.images;
+    if (!msg || !Array.isArray(rawImgs) || !rawImgs[idx]) {
+      throw new HttpError(404, 'Không tìm thấy hình ảnh đính kèm.');
+    }
+    const imgObj = rawImgs[idx] as { mimeType?: unknown; dataBase64?: unknown };
+    if (typeof imgObj.mimeType !== 'string' || typeof imgObj.dataBase64 !== 'string') {
+      throw new HttpError(404, 'Dữ liệu hình ảnh không hợp lệ.');
+    }
+    const buf = Buffer.from(imgObj.dataBase64, 'base64');
+    res.setHeader('Content-Type', imgObj.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(buf);
   }),
 );
 
@@ -188,9 +286,14 @@ apiRouter.post(
       reviewerName?: string;
       saveAsFaq?: boolean;
       faqQuestion?: string;
+      mediaIds?: unknown[];
     };
+    const mediaIds = Array.isArray(body.mediaIds)
+      ? body.mediaIds.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0)
+      : [];
     const result = await approveAndSendDraft(id, {
       ...body,
+      mediaIds,
       reviewerName: req.currentUser?.displayName || body.reviewerName,
     });
     res.json({ ok: true, ...result });
@@ -279,6 +382,81 @@ apiRouter.get('/knowledge', requireAuth, (_req: Request, res: Response) => {
 });
 
 apiRouter.get(
+  '/media',
+  requireAuthOrBridgeKey,
+  asyncHandler(async (req: Request, res: Response) => {
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const media = await repository.listMediaAssets({ category, search });
+    res.json({ ok: true, media });
+  }),
+);
+
+apiRouter.post(
+  '/media',
+  requireAuth,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const body = (req.body ?? {}) as {
+      name?: string;
+      category?: string;
+      tags?: string;
+      description?: string;
+      dataUrl?: string;
+    };
+    const name = (body.name ?? '').trim();
+    if (!name) {
+      throw new HttpError(400, 'Vui lòng đặt tên cho hình ảnh.');
+    }
+    const parsed = parseImageDataUrl(body.dataUrl);
+    if (!parsed) {
+      throw new HttpError(400, 'File ảnh không hợp lệ hoặc vượt quá 2.5MB (hỗ trợ JPG, PNG, WEBP, GIF).');
+    }
+    const asset = await repository.createMediaAsset({
+      name,
+      category: body.category,
+      tags: body.tags,
+      description: body.description,
+      mimeType: parsed.mimeType,
+      dataBase64: parsed.dataBase64,
+      sizeBytes: parsed.sizeBytes,
+      createdBy: req.currentUser?.displayName || 'Admin Pythaverse',
+    });
+    broadcastEvent('media_updated', { asset });
+    res.status(201).json({ ok: true, asset });
+  }),
+);
+
+apiRouter.delete(
+  '/media/:id',
+  requireAuth,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const deleted = await repository.deleteMediaAsset(id);
+    if (!deleted) {
+      throw new HttpError(404, `Không tìm thấy ảnh #${id}`);
+    }
+    broadcastEvent('media_updated', { deletedId: id });
+    res.json({ ok: true });
+  }),
+);
+
+apiRouter.get(
+  '/media/:id/raw',
+  requireAuthOrBridgeKey,
+  asyncHandler(async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const asset = await repository.getMediaAssetWithData(id);
+    if (!asset) {
+      throw new HttpError(404, `Không tìm thấy ảnh #${id}`);
+    }
+    const buf = Buffer.from(asset.dataBase64, 'base64');
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.send(buf);
+  }),
+);
+
+apiRouter.get(
   '/users',
   requireAuth,
   requireAdmin,
@@ -352,12 +530,15 @@ apiRouter.post(
       userId?: string;
       displayName?: string;
       text?: string;
+      imageDataUrl?: string;
+      images?: unknown[];
       immediate?: boolean;
     };
 
-    const text = (body.text ?? '').trim();
+    const images = collectInboundImages(body.images, body.imageDataUrl);
+    const text = (body.text ?? '').trim() || (images.length > 0 ? '[Phụ huynh gửi hình ảnh]' : '');
     if (!text) {
-      throw new HttpError(400, 'Vui lòng nhập nội dung tin nhắn giả lập.');
+      throw new HttpError(400, 'Vui lòng nhập nội dung tin nhắn hoặc chọn hình ảnh giả lập.');
     }
 
     const simulatedChannel: Exclude<ChannelType, 'simulator'> =
@@ -375,6 +556,7 @@ apiRouter.post(
         externalUserId: userId,
         displayName,
         text,
+        images,
         externalMessageId: `sim_in_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
         timestampMs: Date.now(),
       },
@@ -431,16 +613,25 @@ apiRouter.post(
       parentName?: string;
       threadUrl?: string;
       parentProfile?: unknown;
-      messages?: Array<{ role?: string; text?: string; externalMessageId?: string }>;
+      messages?: Array<{ role?: string; text?: string; externalMessageId?: string; imageDataUrl?: string; images?: unknown[] }>;
       questionText?: string;
+      imageDataUrl?: string;
+      images?: unknown[];
       instruction?: string;
     };
 
-    const questionText = (body.questionText ?? '').trim();
     const list = Array.isArray(body.messages) ? body.messages : [];
-    const lastText = questionText || (list[list.length - 1]?.text ?? '').trim();
+    const images = collectInboundImages(
+      body.images ?? list[list.length - 1]?.images,
+      body.imageDataUrl ?? list[list.length - 1]?.imageDataUrl,
+    );
+    const questionText = (body.questionText ?? '').trim();
+    const lastText =
+      questionText ||
+      (list[list.length - 1]?.text ?? '').trim() ||
+      (images.length > 0 ? '[Phụ huynh gửi hình ảnh]' : '');
     if (!lastText) {
-      throw new HttpError(400, 'Vui lòng cung cấp nội dung tin nhắn của phụ huynh để AI soạn nháp.');
+      throw new HttpError(400, 'Vui lòng cung cấp nội dung hoặc hình ảnh của phụ huynh để AI soạn nháp.');
     }
 
     const platform = normalizePlatform(body.platform);
@@ -458,6 +649,7 @@ apiRouter.post(
         threadUrl: body.threadUrl ?? null,
         parentProfile: sanitizeParentProfile(body.parentProfile),
         text: lastText,
+        images,
         externalMessageId: extId,
         timestampMs: Date.now(),
       },
@@ -555,7 +747,13 @@ apiRouter.post(
       displayName?: string;
       threadUrl?: string;
       parentProfile?: unknown;
-      messages?: Array<{ externalMessageId?: string; role?: string; text?: string }>;
+      messages?: Array<{
+        externalMessageId?: string;
+        role?: string;
+        text?: string;
+        imageDataUrl?: string;
+        images?: unknown[];
+      }>;
       immediate?: boolean;
     };
 
@@ -581,7 +779,8 @@ apiRouter.post(
 
     for (let i = 0; i < incomingList.length; i += 1) {
       const item = incomingList[i];
-      const text = (item?.text ?? '').trim();
+      const images = collectInboundImages(item?.images, item?.imageDataUrl);
+      const text = (item?.text ?? '').trim() || (images.length > 0 ? '[Phụ huynh gửi hình ảnh]' : '');
       const extId = (item?.externalMessageId ?? '').trim();
       if (!text || !extId) {
         skippedCount += 1;
@@ -598,6 +797,7 @@ apiRouter.post(
           threadUrl: body.threadUrl ?? null,
           parentProfile: bridgeProfile,
           text,
+          images,
           externalMessageId: extId,
           timestampMs: baseNow - (incomingList.length - 1 - i) * 500,
           isEcho: item.role === 'staff',
@@ -637,7 +837,22 @@ apiRouter.get(
   verifyBridgeKey,
   asyncHandler(async (req: Request, res: Response) => {
     const platform = typeof req.query.platform === 'string' ? normalizePlatform(req.query.platform) : undefined;
-    const items = await repository.listBridgeOutbox('queued', platform);
+    const rawItems = await repository.listBridgeOutbox('queued', platform);
+    const allMediaIds = Array.from(new Set(rawItems.flatMap((i) => i.mediaIds ?? [])));
+    const mediaAssets = allMediaIds.length > 0 ? await repository.getMediaAssetsByIds(allMediaIds) : [];
+    const mediaById = new Map(mediaAssets.map((m) => [m.id, m]));
+    const items = rawItems.map((item) => ({
+      ...item,
+      mediaItems: (item.mediaIds ?? [])
+        .map((id) => mediaById.get(id))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m))
+        .map((m) => ({
+          id: m.id,
+          name: m.name,
+          mimeType: m.mimeType,
+          url: m.url,
+        })),
+    }));
     res.json({ ok: true, items });
   }),
 );

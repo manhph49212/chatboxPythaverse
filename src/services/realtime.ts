@@ -7,6 +7,7 @@ export type RealtimeEventType =
   | 'draft_created'
   | 'draft_updated'
   | 'faq_updated'
+  | 'media_updated'
   | 'outbox_updated'
   | 'bridge_status'
   | 'presence_updated';

@@ -406,12 +406,54 @@
         const relCenter = (rect.left + rect.width / 2 - colLeft) / colWidth;
         const role = relCenter > 0.56 ? 'staff' : 'parent';
         const externalMessageId = `ext_${identity.platformKey}_${identity.threadId}_${simpleHash(`${role}:${txt}`)}`;
-        foundTexts.push({ role, text: txt, externalMessageId });
+        foundTexts.push({ role, text: txt, externalMessageId, top: rect.top });
       }
       if (foundTexts.length >= 2) break;
     }
 
-    const recent = foundTexts.slice(-8);
+    // Also capture chat images sent inside the conversation column
+    const foundImages = [];
+    const seenImgSrcs = new Set();
+    const imgNodes = Array.from(scanRoot.querySelectorAll('img'));
+    for (const img of imgNodes) {
+      if (shadowHost && shadowHost.contains(img)) continue;
+      if (!isVisible(img)) continue;
+      if (img.closest('nav, header, [role="navigation"]')) continue;
+
+      const rect = img.getBoundingClientRect();
+      if (rect.width < 60 || rect.height < 60) continue;
+      if (rect.left < colLeft || rect.right > colRight) continue;
+      if (rect.top < 56 || rect.bottom > colBottom) continue;
+
+      // Skip circular profile avatars
+      const br = window.getComputedStyle(img).borderRadius || '';
+      if (rect.width <= 72 && rect.height <= 72 && (br.includes('50%') || Number.parseFloat(br) >= 24)) {
+        continue;
+      }
+
+      const src = img.currentSrc || img.src || '';
+      if (!src || src.startsWith('chrome-extension://') || src.includes('emoji') || seenImgSrcs.has(src)) {
+        continue;
+      }
+      seenImgSrcs.add(src);
+
+      const relCenter = (rect.left + rect.width / 2 - colLeft) / colWidth;
+      const role = relCenter > 0.56 ? 'staff' : 'parent';
+      if (role !== 'parent') continue;
+
+      const stableSrcKey = src.split('?')[0].slice(-64);
+      const externalMessageId = `ext_img_${identity.platformKey}_${identity.threadId}_${simpleHash(stableSrcKey)}`;
+      foundImages.push({
+        role: 'parent',
+        text: '[Phụ huynh gửi hình ảnh]',
+        imageUrl: src,
+        externalMessageId,
+        top: rect.top,
+      });
+    }
+
+    const combined = [...foundTexts, ...foundImages.slice(-2)].sort((a, b) => a.top - b.top);
+    const recent = combined.slice(-8).map(({ top: _t, ...rest }) => rest);
     const lastParent = [...recent].reverse().find((m) => m.role === 'parent') || recent[recent.length - 1];
 
     return {
@@ -422,6 +464,36 @@
       messages: recent,
       source: recent.length > 0 ? 'dom' : 'empty',
     };
+  }
+
+  async function pasteImagesIntoComposer(el, resolvedMedia) {
+    if (!Array.isArray(resolvedMedia) || resolvedMedia.length === 0) return false;
+    try {
+      el.focus();
+      const dt = new DataTransfer();
+      let added = 0;
+      for (const m of resolvedMedia.slice(0, 3)) {
+        if (!m?.dataUrl) continue;
+        const resp = await fetch(m.dataUrl);
+        const blob = await resp.blob();
+        const ext = (m.mimeType || 'image/jpeg').split('/')[1] || 'jpg';
+        const safeName = `${(m.name || 'image').replace(/[^a-zA-Z0-9_-]+/g, '_')}.${ext}`;
+        const file = new File([blob], safeName, { type: m.mimeType || blob.type || 'image/jpeg' });
+        dt.items.add(file);
+        added += 1;
+      }
+      if (added === 0) return false;
+      const pasteEvent = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      el.dispatchEvent(pasteEvent);
+      await new Promise((r) => setTimeout(r, 850));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   let isInsertingText = false;
@@ -759,11 +831,11 @@
     const info = detectPlatformInfo();
     const wrapper = document.createElement('div');
     wrapper.innerHTML = `
-      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.5 · Auto</button>
+      <button id="fab-btn" class="fab" type="button">🤖 AIROC v1.6 · Auto</button>
       <div id="drawer" class="drawer">
         <div class="header">
           <div>
-            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.5</div>
+            <div class="header-title">🤖 Pythaverse AIROC 2026 · v1.6</div>
             <div id="platform-label" class="header-sub">${info.label} · Đồng bộ hai chiều</div>
           </div>
           <button id="close-btn" class="close-btn" type="button">Thu gọn</button>
@@ -859,13 +931,13 @@
     function setConnectionState(ok, errorMsg = '') {
       lastConnectionOk = ok;
       if (!ok) {
-        fabBtn.textContent = '🤖 AIROC v1.5 · ⚠️ Lỗi nối';
+        fabBtn.textContent = '🤖 AIROC v1.6 · ⚠️ Lỗi nối';
         fabBtn.style.background = 'linear-gradient(135deg, #dc2626, #ea580c)';
         syncStatusText.textContent = `🔴 ${errorMsg || 'Chưa nối được Dashboard'}`;
         return;
       }
       fabBtn.style.background = '';
-      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.5 · Auto' : '🤖 AIROC v1.5';
+      fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.6 · Auto' : '🤖 AIROC v1.6';
       if (syncStatusText.textContent.startsWith('🔴')) {
         syncStatusText.textContent = autoSyncEnabled
           ? '🟢 Tự động đẩy tin về Dashboard'
@@ -878,7 +950,7 @@
       if (resp.ok && resp.settings) {
         autoSyncEnabled = resp.settings.autoSyncEnabled !== false;
         if (lastConnectionOk) {
-          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.5 · Auto' : '🤖 AIROC v1.5';
+          fabBtn.textContent = autoSyncEnabled ? '🤖 AIROC v1.6 · Auto' : '🤖 AIROC v1.6';
           syncStatusText.textContent = autoSyncEnabled
             ? '🟢 Tự động đẩy tin về Dashboard'
             : '⏸️ Đang tắt tự động đồng bộ';
@@ -1327,6 +1399,10 @@
           });
           showLocalToast('Đã copy tin duyệt từ Dashboard (không tìm thấy ô nhập chat).');
           return;
+        }
+
+        if (Array.isArray(item.resolvedMedia) && item.resolvedMedia.length > 0) {
+          await pasteImagesIntoComposer(composer, item.resolvedMedia);
         }
 
         await insertIntoComposer(composer, item.text);

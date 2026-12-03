@@ -9,6 +9,8 @@ import type {
   ConversationRecord,
   DraftRecord,
   DraftStatus,
+  MediaAssetRecord,
+  MediaAssetWithData,
   MessageDirection,
   MessageRecord,
   ParentProfile,
@@ -85,6 +87,33 @@ function mapConversation(row: Record<string, unknown>): ConversationRecord {
   };
 }
 
+function parseIdArray(raw: unknown): number[] {
+  if (typeof raw !== 'string' || raw.length === 0) return [];
+  try {
+    const arr = JSON.parse(raw) as unknown;
+    if (!Array.isArray(arr)) return [];
+    return arr.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n > 0);
+  } catch {
+    return [];
+  }
+}
+
+function mapMediaAsset(row: Record<string, unknown>): MediaAssetRecord {
+  const id = Number(row.id);
+  return {
+    id,
+    name: String(row.name),
+    category: String(row.category || 'Khác'),
+    tags: String(row.tags || ''),
+    description: String(row.description || ''),
+    mimeType: String(row.mime_type || 'image/jpeg'),
+    sizeBytes: Number(row.size_bytes ?? 0),
+    createdBy: row.created_by ? String(row.created_by) : null,
+    createdAt: String(row.created_at),
+    url: `/api/media/${id}/raw`,
+  };
+}
+
 function mapOutboxItem(row: Record<string, unknown>): BridgeOutboxItem {
   return {
     id: Number(row.id),
@@ -95,6 +124,7 @@ function mapOutboxItem(row: Record<string, unknown>): BridgeOutboxItem {
     displayName: String(row.display_name),
     threadUrl: row.thread_url ? String(row.thread_url) : null,
     text: String(row.text),
+    mediaIds: parseIdArray(row.media_ids_json),
     status: row.status as BridgeOutboxStatus,
     errorMessage: row.error_message ? String(row.error_message) : null,
     createdAt: String(row.created_at),
@@ -143,6 +173,7 @@ function mapDraft(row: Record<string, unknown>): DraftRecord {
     draftText: String(row.draft_text),
     finalText: row.final_text ? String(row.final_text) : null,
     citations,
+    suggestedMediaIds: parseIdArray(row.suggested_media_ids_json),
     confidence: (row.confidence as ConfidenceLevel) ?? 'medium',
     needsHumanAttention: Boolean(Number(row.needs_human_attention ?? 0)),
     attentionReason: row.attention_reason ? String(row.attention_reason) : null,
@@ -396,6 +427,11 @@ export const repository = {
     return mapMessage(row!);
   },
 
+  async getMessageById(id: number): Promise<MessageRecord | null> {
+    const row = await dbQueryOne('SELECT * FROM messages WHERE id = ?', [id]);
+    return row ? mapMessage(row) : null;
+  },
+
   async listMessages(conversationId: number, limit = 100): Promise<MessageRecord[]> {
     const rows = await dbQueryAll(
       `SELECT * FROM (
@@ -446,6 +482,7 @@ export const repository = {
     triggerMessageId: number | null;
     draftText: string;
     citations: Citation[];
+    suggestedMediaIds?: number[];
     confidence: ConfidenceLevel;
     needsHumanAttention: boolean;
     attentionReason: string | null;
@@ -456,15 +493,16 @@ export const repository = {
     const now = new Date().toISOString();
     const newId = await dbInsert(
       `INSERT INTO drafts (
-        conversation_id, trigger_message_id, draft_text, citations_json,
+        conversation_id, trigger_message_id, draft_text, citations_json, suggested_media_ids_json,
         confidence, needs_human_attention, attention_reason, detected_language,
         ai_engine, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.conversationId,
         input.triggerMessageId,
         input.draftText,
         JSON.stringify(input.citations),
+        JSON.stringify(input.suggestedMediaIds ?? []),
         input.confidence,
         input.needsHumanAttention ? 1 : 0,
         input.attentionReason,
@@ -530,9 +568,10 @@ export const repository = {
     sentToday: number;
     totalConversations: number;
     faqCount: number;
+    mediaCount: number;
   }> {
     const todayPrefix = new Date().toISOString().slice(0, 10);
-    const [pendingRow, sentRow, convRow, faqRow] = await Promise.all([
+    const [pendingRow, sentRow, convRow, faqRow, mediaRow] = await Promise.all([
       dbQueryOne(`SELECT COUNT(*) AS cnt FROM drafts WHERE status = 'pending'`),
       dbQueryOne(
         `SELECT COUNT(*) AS cnt FROM drafts WHERE status IN ('approved', 'edited_and_sent') AND sent_at LIKE ?`,
@@ -540,12 +579,14 @@ export const repository = {
       ),
       dbQueryOne('SELECT COUNT(*) AS cnt FROM conversations'),
       dbQueryOne('SELECT COUNT(*) AS cnt FROM approved_faqs'),
+      dbQueryOne('SELECT COUNT(*) AS cnt FROM media_assets'),
     ]);
     return {
       pendingDrafts: Number(pendingRow?.cnt ?? 0),
       sentToday: Number(sentRow?.cnt ?? 0),
       totalConversations: Number(convRow?.cnt ?? 0),
       faqCount: Number(faqRow?.cnt ?? 0),
+      mediaCount: Number(mediaRow?.cnt ?? 0),
     };
   },
 
@@ -583,13 +624,14 @@ export const repository = {
     displayName: string;
     threadUrl?: string | null;
     text: string;
+    mediaIds?: number[];
   }): Promise<BridgeOutboxItem> {
     const now = new Date().toISOString();
     const newId = await dbInsert(
       `INSERT INTO bridge_outbox (
         conversation_id, draft_id, platform, external_user_id, display_name,
-        thread_url, text, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
+        thread_url, text, media_ids_json, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
       [
         input.conversationId,
         input.draftId ?? null,
@@ -598,6 +640,7 @@ export const repository = {
         input.displayName,
         input.threadUrl ?? null,
         input.text,
+        JSON.stringify(input.mediaIds ?? []),
         now,
         now,
       ],
@@ -712,6 +755,97 @@ export const repository = {
 
   async deleteUser(id: number): Promise<boolean> {
     const res = await dbExecute('DELETE FROM users WHERE id = ?', [id]);
+    return res.changes > 0;
+  },
+
+  async listMediaAssets(filters?: { category?: string; search?: string }): Promise<MediaAssetRecord[]> {
+    const clauses: string[] = [];
+    const params: DbParam[] = [];
+    if (filters?.category && filters.category !== 'all') {
+      clauses.push('category = ?');
+      params.push(filters.category.trim());
+    }
+    if (filters?.search && filters.search.trim().length > 0) {
+      const q = `%${filters.search.trim()}%`;
+      clauses.push(
+        '(LOWER(name) LIKE LOWER(?) OR LOWER(category) LIKE LOWER(?) OR LOWER(tags) LIKE LOWER(?) OR LOWER(description) LIKE LOWER(?))',
+      );
+      params.push(q, q, q, q);
+    }
+    const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    const rows = await dbQueryAll(
+      `SELECT id, name, category, tags, description, mime_type, size_bytes, created_by, created_at
+       FROM media_assets
+       ${whereSql}
+       ORDER BY id DESC`,
+      params,
+    );
+    return rows.map(mapMediaAsset);
+  },
+
+  async getMediaAssetsByIds(ids: number[]): Promise<MediaAssetRecord[]> {
+    const cleanIds = Array.from(new Set(ids.filter((n) => Number.isFinite(n) && n > 0)));
+    if (cleanIds.length === 0) return [];
+    const placeholders = cleanIds.map(() => '?').join(', ');
+    const rows = await dbQueryAll(
+      `SELECT id, name, category, tags, description, mime_type, size_bytes, created_by, created_at
+       FROM media_assets
+       WHERE id IN (${placeholders})`,
+      cleanIds,
+    );
+    const byId = new Map<number, MediaAssetRecord>();
+    for (const r of rows) {
+      const item = mapMediaAsset(r);
+      byId.set(item.id, item);
+    }
+    return cleanIds.map((id) => byId.get(id)).filter((x): x is MediaAssetRecord => Boolean(x));
+  },
+
+  async getMediaAssetWithData(id: number): Promise<MediaAssetWithData | null> {
+    const row = await dbQueryOne('SELECT * FROM media_assets WHERE id = ?', [id]);
+    if (!row) return null;
+    return {
+      ...mapMediaAsset(row),
+      dataBase64: String(row.data_base64 ?? ''),
+    };
+  },
+
+  async createMediaAsset(input: {
+    name: string;
+    category?: string;
+    tags?: string;
+    description?: string;
+    mimeType: string;
+    dataBase64: string;
+    sizeBytes: number;
+    createdBy?: string | null;
+  }): Promise<MediaAssetRecord> {
+    const now = new Date().toISOString();
+    const newId = await dbInsert(
+      `INSERT INTO media_assets (
+        name, category, tags, description, mime_type, data_base64, size_bytes, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.name.trim(),
+        (input.category ?? 'Khác').trim() || 'Khác',
+        (input.tags ?? '').trim(),
+        (input.description ?? '').trim(),
+        input.mimeType,
+        input.dataBase64,
+        input.sizeBytes,
+        input.createdBy ?? null,
+        now,
+      ],
+    );
+    const row = await dbQueryOne(
+      'SELECT id, name, category, tags, description, mime_type, size_bytes, created_by, created_at FROM media_assets WHERE id = ?',
+      [newId],
+    );
+    return mapMediaAsset(row!);
+  },
+
+  async deleteMediaAsset(id: number): Promise<boolean> {
+    const res = await dbExecute('DELETE FROM media_assets WHERE id = ?', [id]);
     return res.changes > 0;
   },
 

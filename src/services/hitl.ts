@@ -102,6 +102,16 @@ export async function handleIncomingMessage(
       ? msg.displayName
       : combinedProfile?.parentName || msg.displayName;
 
+  const inboundImages = Array.isArray(msg.images)
+    ? msg.images
+        .filter((img) => img && typeof img.mimeType === 'string' && typeof img.dataBase64 === 'string' && img.dataBase64.length > 0)
+        .slice(0, 3)
+    : [];
+  const messageText = msg.text.trim() || (inboundImages.length > 0 ? '[Phụ huynh gửi hình ảnh]' : '');
+  const inboundMetadata: Record<string, unknown> = {};
+  if (msg.simulatedChannel) inboundMetadata.simulatedChannel = msg.simulatedChannel;
+  if (inboundImages.length > 0) inboundMetadata.images = inboundImages;
+
   const conversation = await repository.upsertConversation({
     channel: msg.channel,
     externalUserId: msg.externalUserId,
@@ -110,7 +120,7 @@ export async function handleIncomingMessage(
     threadUrl: msg.threadUrl ?? null,
     parentProfile: combinedProfile,
     inboundAt: timestampIso,
-    preview: msg.text.slice(0, 140),
+    preview: messageText.slice(0, 140),
     incrementUnread: true,
   });
 
@@ -118,9 +128,9 @@ export async function handleIncomingMessage(
     conversationId: conversation.id,
     direction: 'inbound',
     senderType: 'parent',
-    text: msg.text,
+    text: messageText,
     externalMessageId: msg.externalMessageId,
-    metadata: msg.simulatedChannel ? { simulatedChannel: msg.simulatedChannel } : null,
+    metadata: Object.keys(inboundMetadata).length > 0 ? inboundMetadata : null,
     createdAt: timestampIso,
   });
 
@@ -186,10 +196,13 @@ export async function generateDraftForConversation(
   }
 
   const latestBefore = await repository.getLatestInboundMessage(conversationId);
-  const messages = await repository.listMessages(conversationId, 20);
-  const faqs = await repository.listFaqs();
+  const [messages, faqs, mediaAssets] = await Promise.all([
+    repository.listMessages(conversationId, 20),
+    repository.listFaqs(),
+    repository.listMediaAssets(),
+  ]);
 
-  const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction);
+  const aiResult = await generateAiDraft(messages, faqs, reviewerInstruction, mediaAssets);
 
   // Race-condition guard: if parent sent a newer message while AI was generating, mark this draft outdated
   const latestAfter = await repository.getLatestInboundMessage(conversationId);
@@ -201,6 +214,7 @@ export async function generateDraftForConversation(
     triggerMessageId: latestBefore?.id ?? null,
     draftText: aiResult.draftReply,
     citations: aiResult.citations,
+    suggestedMediaIds: aiResult.suggestedMediaIds ?? [],
     confidence: aiResult.confidence,
     needsHumanAttention: aiResult.needsHumanAttention,
     attentionReason: aiResult.attentionReason,
@@ -244,6 +258,7 @@ export async function approveAndSendDraft(
     reviewerName?: string;
     saveAsFaq?: boolean;
     faqQuestion?: string;
+    mediaIds?: number[];
   },
 ): Promise<{
   draft: DraftRecord;
@@ -274,6 +289,11 @@ export async function approveAndSendDraft(
 
   check24HourWindow(conv);
 
+  const requestedMediaIds = Array.isArray(input?.mediaIds) ? input.mediaIds : [];
+  const validMediaAssets =
+    requestedMediaIds.length > 0 ? await repository.getMediaAssetsByIds(requestedMediaIds) : [];
+  const approvedMediaIds = validMediaAssets.map((a) => a.id);
+
   const adapter = getChannelAdapter(conv.channel);
   const sendResult = await adapter.sendMessage(conv.externalUserId, finalText);
 
@@ -291,6 +311,7 @@ export async function approveAndSendDraft(
     wasEdited,
     reviewerName: updatedDraft.reviewerName,
     simulatedChannel: conv.simulatedChannel,
+    mediaIds: approvedMediaIds,
   };
 
   let outboxItem: BridgeOutboxItem | undefined;
@@ -303,6 +324,7 @@ export async function approveAndSendDraft(
       displayName: conv.displayName,
       threadUrl: conv.threadUrl,
       text: finalText,
+      mediaIds: approvedMediaIds,
     });
     outboundMetadata.outboxId = outboxItem.id;
     outboundMetadata.deliveryStatus = outboxItem.status;

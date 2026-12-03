@@ -1,6 +1,17 @@
 import { config } from '../config.js';
-import type { AiDraftResult, ApprovedFaqRecord, Citation, ConfidenceLevel, MessageRecord } from '../types.js';
-import { formatApprovedFaqsForPrompt, loadKnowledgeBase } from './knowledge.js';
+import type {
+  AiDraftResult,
+  ApprovedFaqRecord,
+  Citation,
+  ConfidenceLevel,
+  MediaAssetRecord,
+  MessageRecord,
+} from '../types.js';
+import {
+  formatApprovedFaqsForPrompt,
+  formatMediaCatalogForPrompt,
+  loadKnowledgeBase,
+} from './knowledge.js';
 import { generateFallbackDraft } from './fallback.js';
 
 interface CachedKnowledgeState {
@@ -25,6 +36,8 @@ function buildStaticKnowledgeInstruction(): string {
     '5. KHÔNG KÝ TỰ LINH TINH / KHÔNG MARKDOWN: Trong `draft_reply` TUYỆT ĐỐI KHÔNG dùng dấu *, **, #, `, _, •, ký tự bảng |, icon/emoji hay thẻ trích dẫn [Rulebook...]. Chỉ viết chữ thuần tự nhiên; phần trích dẫn nguồn chỉ đặt trong mảng `citations`.',
     '6. ƯU TIÊN TÀI LIỆU MỚI NHẤT: Tuân thủ thứ tự ưu tiên ở Mục 0 (ví dụ: Clarification 25/11/2026 ghi đè FAQ cũ về 1 trong 2 robot hỏng có 3 lựa chọn RESET/STOP/CONTINUE; được che sáng bằng tay/giấy A4; robot hỏng vẫn được +40 điểm CRL nếu 2 bánh trong vùng hợp lệ; Neutralizer không chạm mặt sân thì 0 điểm).',
     '7. NGOÀI PHẠM VI TÀI LIỆU: Nếu hỏi về lệ phí/lịch Vòng Quốc gia Việt Nam riêng, số thành viên mỗi đội bảng Regular, hoàn/bảo lưu phí, đăng ký trễ/ngoại lệ, hoặc giá bán lẻ Leanbot/khối gỗ tại VN thì đặt `needs_human_attention = true`, ghi lý do vào `attention_reason`, và trong `draft_reply` chỉ nêu phần chắc chắn kèm câu hẹn bộ phận phụ trách kiểm tra và phản hồi lại ngay.',
+    '8. PHÂN TÍCH ẢNH PHỤ HUYNH GỬI: Khi phụ huynh gửi hình ảnh (ví dụ robot bị lỗi, dây cắm, bo mạch, cảm biến, màn hình code, sân thi đấu, bảng điểm...), hãy quan sát kỹ chi tiết trong ảnh, giải thích rõ nguyên nhân có thể gặp và hướng dẫn cách kiểm tra/khắc phục cụ thể; nếu ảnh quá mờ hoặc lỗi phần cứng cần kỹ thuật viên kiểm tra thêm thì đặt `needs_human_attention = true`.',
+    '9. GỢI Ý ẢNH TỪ DANH MỤC ẢNH CHUẨN: Dựa theo Tên, Danh mục, Từ khóa và Mô tả trong Danh mục ảnh chuẩn được cung cấp, nếu phụ huynh hỏi xin hình ảnh/sơ đồ/mẫu hoặc gửi ảnh minh họa giúp câu trả lời dễ hiểu hơn thì chọn tối đa 3 ID phù hợp nhất vào mảng `suggested_media_ids`; nếu không cần gửi ảnh thì để mảng rỗng `[]`. TUYỆT ĐỐI không bịa ID không có trong danh mục.',
     '',
     '=== KHO TRI THỨC CHÍNH THỨC AIROC 2026 ===',
     markdown,
@@ -94,6 +107,11 @@ const RESPONSE_SCHEMA = {
       type: 'STRING',
       description: 'Câu trả lời nháp hoàn chỉnh sẵn sàng gửi cho phụ huynh sau khi duyệt.',
     },
+    suggested_media_ids: {
+      type: 'ARRAY',
+      items: { type: 'INTEGER' },
+      description: 'Danh sách ID ảnh phù hợp từ Danh mục ảnh chuẩn để gợi ý đính kèm (tối đa 3), hoặc [] nếu không cần ảnh.',
+    },
     citations: {
       type: 'ARRAY',
       items: {
@@ -139,8 +157,12 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+type GeminiPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+
 function buildRequestBody(
-  userPrompt: string,
+  parts: GeminiPart[],
   staticSystemInstruction: string,
   cacheName: string | null,
 ): Record<string, unknown> {
@@ -148,7 +170,7 @@ function buildRequestBody(
     contents: [
       {
         role: 'user',
-        parts: [{ text: userPrompt }],
+        parts,
       },
     ],
     generationConfig: {
@@ -168,13 +190,33 @@ function buildRequestBody(
   return body;
 }
 
+function collectRecentInboundImages(messages: MessageRecord[]): Array<{ mimeType: string; data: string }> {
+  const out: Array<{ mimeType: string; data: string }> = [];
+  for (let i = messages.length - 1; i >= 0 && out.length < 3; i -= 1) {
+    const m = messages[i];
+    if (m.direction !== 'inbound') continue;
+    const rawImgs = m.metadata?.images;
+    if (!Array.isArray(rawImgs)) continue;
+    for (const item of rawImgs) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as { mimeType?: unknown; dataBase64?: unknown };
+      if (typeof obj.mimeType === 'string' && typeof obj.dataBase64 === 'string' && obj.dataBase64.length > 0) {
+        out.unshift({ mimeType: obj.mimeType, data: obj.dataBase64 });
+        if (out.length >= 3) break;
+      }
+    }
+  }
+  return out;
+}
+
 export async function generateAiDraft(
   messages: MessageRecord[],
   faqs: ApprovedFaqRecord[],
   reviewerInstruction?: string,
+  mediaAssets: MediaAssetRecord[] = [],
 ): Promise<AiDraftResult> {
   if (!config.gemini.apiKey) {
-    return generateFallbackDraft(messages, faqs, reviewerInstruction);
+    return generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
   }
 
   const staticSystemInstruction = buildStaticKnowledgeInstruction();
@@ -189,13 +231,20 @@ export async function generateAiDraft(
           : m.senderType === 'bot_approved'
             ? 'PYTHAVERSE (ĐÃ DUYỆT)'
             : 'NHÂN SỰ PYTHAVERSE';
-      return `[${m.createdAt}] ${roleLabel}: ${m.text}`;
+      const imgNote =
+        Array.isArray(m.metadata?.images) && m.metadata.images.length > 0
+          ? ` [Kèm ${m.metadata.images.length} hình ảnh bên dưới]`
+          : '';
+      return `[${m.createdAt}] ${roleLabel}: ${m.text}${imgNote}`;
     })
     .join('\n');
 
   const userPromptParts = [
     '=== DANH SÁCH FAQ CHUẨN ĐÃ ĐƯỢC NHÂN SỰ DUYỆT ===',
     formatApprovedFaqsForPrompt(faqs),
+    '',
+    '=== DANH MỤC ẢNH CHUẨN CÓ SẴN ===',
+    formatMediaCatalogForPrompt(mediaAssets),
     '',
     '=== LỊCH SỬ HỘI THOẠI GẦN ĐÂY ===',
     transcript,
@@ -211,10 +260,17 @@ export async function generateAiDraft(
 
   userPromptParts.push(
     '',
-    'Hãy soạn bản nháp trả lời tin nhắn mới nhất của phụ huynh và trả về đúng JSON theo schema.',
+    'Hãy soạn bản nháp trả lời tin nhắn (và hình ảnh nếu có) mới nhất của phụ huynh, đồng thời gợi ý suggested_media_ids nếu phù hợp, trả về đúng JSON theo schema.',
   );
 
   const userPrompt = userPromptParts.join('\n');
+  const attachedImages = collectRecentInboundImages(recentMessages);
+  const parts: GeminiPart[] = [
+    { text: userPrompt },
+    ...attachedImages.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.data } })),
+  ];
+  const validMediaIds = new Set(mediaAssets.map((a) => a.id));
+
   const candidateModels = Array.from(
     new Set([config.gemini.model, ...config.gemini.fallbackModels].filter(Boolean)),
   );
@@ -225,7 +281,7 @@ export async function generateAiDraft(
   for (let modelIdx = 0; modelIdx < candidateModels.length; modelIdx += 1) {
     const modelName = candidateModels[modelIdx];
     const requestBody = buildRequestBody(
-      userPrompt,
+      parts,
       staticSystemInstruction,
       modelIdx === 0 ? cacheName : null,
     );
@@ -243,7 +299,7 @@ export async function generateAiDraft(
         });
       } catch (err) {
         console.error('[Gemini] Network error generating draft:', err);
-        const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction);
+        const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
         fallback.needsHumanAttention = true;
         fallback.attentionReason = `Không kết nối được Gemini API; hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
         return fallback;
@@ -256,7 +312,7 @@ export async function generateAiDraft(
 
         if (NON_RETRYABLE_HTTP_CODES.has(response.status)) {
           console.error(`[Gemini] ${modelName} HTTP ${response.status} (non-retryable): ${lastErrorMsg}`);
-          const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction);
+          const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
           fallback.needsHumanAttention = true;
           fallback.attentionReason = `Gemini API lỗi cấu hình/key (${response.status}); hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
           return fallback;
@@ -284,15 +340,27 @@ export async function generateAiDraft(
         const parsed = JSON.parse(rawJson) as {
           draft_reply: string;
           citations?: Citation[];
+          suggested_media_ids?: unknown[];
           confidence?: ConfidenceLevel;
           needs_human_attention?: boolean;
           attention_reason?: string | null;
           detected_language?: 'vi' | 'en';
         };
 
+        const suggestedMediaIds = Array.isArray(parsed.suggested_media_ids)
+          ? Array.from(
+              new Set(
+                parsed.suggested_media_ids
+                  .map((v) => Number(v))
+                  .filter((id) => Number.isFinite(id) && validMediaIds.has(id)),
+              ),
+            ).slice(0, 3)
+          : [];
+
         return {
           draftReply: sanitizeChatReply(parsed.draft_reply ?? ''),
           citations: Array.isArray(parsed.citations) ? parsed.citations : [],
+          suggestedMediaIds,
           confidence: parsed.confidence ?? 'medium',
           needsHumanAttention: Boolean(parsed.needs_human_attention),
           attentionReason: parsed.attention_reason ?? null,
@@ -308,7 +376,7 @@ export async function generateAiDraft(
   }
 
   console.error(`[Gemini] All models failed (last HTTP ${lastStatus ?? 'n/a'}): ${lastErrorMsg}`);
-  const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction);
+  const fallback = generateFallbackDraft(messages, faqs, reviewerInstruction, mediaAssets);
   fallback.needsHumanAttention = true;
   fallback.attentionReason = `Gemini API đang quá tải (${lastStatus ?? 'lỗi tạm thời'}) trên các model dự phòng; hệ thống dùng nháp trích xuất nội bộ. ${fallback.attentionReason ?? ''}`.trim();
   return fallback;

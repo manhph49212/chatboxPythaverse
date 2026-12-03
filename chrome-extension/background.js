@@ -6,7 +6,70 @@ const DEFAULT_SETTINGS = {
 };
 
 const inFlightOutbox = new Map();
+const imageDataUrlCache = new Map();
 let outboxPollTimer = null;
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  const parts = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const sub = bytes.subarray(i, i + chunkSize);
+    parts.push(String.fromCharCode.apply(null, sub));
+  }
+  return btoa(parts.join(''));
+}
+
+async function fetchImageAsDataUrl(url, extraHeaders = {}, withCredentials = false) {
+  if (!url || typeof url !== 'string') return null;
+  if (url.startsWith('data:image/')) return url;
+  if (imageDataUrlCache.has(url)) return imageDataUrlCache.get(url);
+
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: extraHeaders,
+      credentials: withCredentials ? 'include' : 'omit',
+    });
+    if (!res.ok) return null;
+    const rawMime = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+    const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType)) {
+      return null;
+    }
+    const buf = await res.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > 2_400_000) {
+      return null;
+    }
+    const dataUrl = `data:${mimeType};base64,${arrayBufferToBase64(buf)}`;
+    if (imageDataUrlCache.size > 40) {
+      const firstKey = imageDataUrlCache.keys().next().value;
+      if (firstKey) imageDataUrlCache.delete(firstKey);
+    }
+    imageDataUrlCache.set(url, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveIncomingMessageImages(messages) {
+  if (!Array.isArray(messages)) return [];
+  const out = [];
+  for (const m of messages) {
+    if (!m || typeof m !== 'object') continue;
+    const next = { ...m };
+    if (!next.imageDataUrl && typeof next.imageUrl === 'string' && next.imageUrl.length > 0) {
+      const resolved = await fetchImageAsDataUrl(next.imageUrl);
+      if (resolved) {
+        next.imageDataUrl = resolved;
+      }
+      delete next.imageUrl;
+    }
+    out.push(next);
+  }
+  return out;
+}
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(Object.keys(DEFAULT_SETTINGS));
@@ -127,12 +190,24 @@ async function pollAndDeliverOutbox() {
       const tab = await findTargetTab(item);
       if (!tab?.id) continue;
 
+      const resolvedMedia = [];
+      if (Array.isArray(item.mediaItems) && item.mediaItems.length > 0) {
+        const mediaHeaders = settings.bridgeApiKey ? { 'X-Bridge-Key': settings.bridgeApiKey } : {};
+        for (const m of item.mediaItems.slice(0, 3)) {
+          const fullUrl = m.url?.startsWith('http') ? m.url : `${settings.serverUrl}${m.url}`;
+          const dataUrl = await fetchImageAsDataUrl(fullUrl, mediaHeaders, true);
+          if (dataUrl) {
+            resolvedMedia.push({ name: m.name || 'image.jpg', mimeType: m.mimeType || 'image/jpeg', dataUrl });
+          }
+        }
+      }
+
       inFlightOutbox.set(item.id, now);
       chrome.tabs.sendMessage(
         tab.id,
         {
           type: 'DELIVER_APPROVED_REPLY',
-          item,
+          item: { ...item, resolvedMedia },
           autoSendApproved: settings.autoSendApproved,
         },
         (ack) => {
@@ -223,9 +298,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return { ...paired, settings: updated };
     }
     if (message?.type === 'GENERATE_DRAFT') {
+      const payload = { ...(message.payload || {}) };
+      if (Array.isArray(payload.messages)) {
+        payload.messages = await resolveIncomingMessageImages(payload.messages);
+      }
       const data = await callServer('/api/assist/draft', {
         method: 'POST',
-        body: JSON.stringify(message.payload || {}),
+        body: JSON.stringify(payload),
       });
       return { ok: true, data };
     }
@@ -245,9 +324,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       return { ok: true, data };
     }
     if (message?.type === 'BRIDGE_SYNC_INCOMING') {
+      const payload = { ...(message.payload || {}) };
+      if (Array.isArray(payload.messages)) {
+        payload.messages = await resolveIncomingMessageImages(payload.messages);
+      }
       const data = await callServer('/api/bridge/incoming', {
         method: 'POST',
-        body: JSON.stringify(message.payload || {}),
+        body: JSON.stringify(payload),
       });
       return { ok: true, data };
     }

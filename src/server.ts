@@ -66,7 +66,7 @@ export function buildExpressApp(options?: { dbPath?: string }) {
   });
   app.use(
     express.json({
-      limit: '2mb',
+      limit: '4mb',
       verify: (req, _res, buf) => {
         (req as RequestWithRawBody).rawBody = buf;
       },

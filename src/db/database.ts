@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   draft_text TEXT NOT NULL,
   final_text TEXT,
   citations_json TEXT NOT NULL,
+  suggested_media_ids_json TEXT,
   confidence TEXT NOT NULL,
   needs_human_attention INTEGER NOT NULL DEFAULT 0,
   attention_reason TEXT,
@@ -102,6 +103,7 @@ CREATE TABLE IF NOT EXISTS bridge_outbox (
   display_name TEXT NOT NULL,
   thread_url TEXT,
   text TEXT NOT NULL,
+  media_ids_json TEXT,
   status TEXT NOT NULL DEFAULT 'queued',
   error_message TEXT,
   created_at TEXT NOT NULL,
@@ -129,6 +131,22 @@ CREATE TABLE IF NOT EXISTS app_kv (
   expires_at TEXT,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Khác',
+  tags TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL,
+  data_base64 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_assets_category
+  ON media_assets(category, id);
 `;
 
 const POSTGRES_SCHEMA_SQL = `
@@ -176,6 +194,7 @@ CREATE TABLE IF NOT EXISTS drafts (
   draft_text TEXT NOT NULL,
   final_text TEXT,
   citations_json TEXT NOT NULL,
+  suggested_media_ids_json TEXT,
   confidence TEXT NOT NULL,
   needs_human_attention INTEGER NOT NULL DEFAULT 0,
   attention_reason TEXT,
@@ -210,6 +229,7 @@ CREATE TABLE IF NOT EXISTS bridge_outbox (
   display_name TEXT NOT NULL,
   thread_url TEXT,
   text TEXT NOT NULL,
+  media_ids_json TEXT,
   status TEXT NOT NULL DEFAULT 'queued',
   error_message TEXT,
   created_at TEXT NOT NULL,
@@ -236,6 +256,25 @@ CREATE TABLE IF NOT EXISTS app_kv (
   expires_at TEXT,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id BIGSERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'Khác',
+  tags TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  mime_type TEXT NOT NULL,
+  data_base64 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_media_assets_category
+  ON media_assets(category, id);
+
+ALTER TABLE drafts ADD COLUMN IF NOT EXISTS suggested_media_ids_json TEXT;
+ALTER TABLE bridge_outbox ADD COLUMN IF NOT EXISTS media_ids_json TEXT;
 `;
 
 function shouldUseSsl(connectionString: string, databaseSsl = config.databaseSsl): boolean {
@@ -373,6 +412,8 @@ export async function initDatabase(customDbPath?: string): Promise<void> {
     sqliteDb.run(SQLITE_SCHEMA_SQL);
     ensureColumn(sqliteDb, 'conversations', 'thread_url', 'TEXT');
     ensureColumn(sqliteDb, 'conversations', 'profile_json', 'TEXT');
+    ensureColumn(sqliteDb, 'drafts', 'suggested_media_ids_json', 'TEXT');
+    ensureColumn(sqliteDb, 'bridge_outbox', 'media_ids_json', 'TEXT');
     activeMode = currentDbPath === ':memory:' || config.isServerless ? 'sqlite-ephemeral' : 'sqlite-local';
     persistDatabase();
   })();

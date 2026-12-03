@@ -7,6 +7,13 @@ const state = {
   search: '',
   simChannel: 'messenger',
   faqs: [],
+  mediaAssets: [],
+  mediaCategoryFilter: 'all',
+  mediaSearch: '',
+  pendingMediaDataUrl: null,
+  simImageDataUrl: null,
+  selectedDraftMediaIds: [],
+  lastReviewedDraftId: null,
   users: [],
   appStatus: null,
   authEnabled: true,
@@ -188,6 +195,9 @@ function updatePendingIndicators(stats) {
   if (stats?.faqCount !== undefined) {
     $('#stat-faqs').textContent = String(stats.faqCount);
   }
+  if (stats?.mediaCount !== undefined && $('#stat-media')) {
+    $('#stat-media').textContent = String(stats.mediaCount);
+  }
   document.title =
     pending > 0
       ? `(${pending}) Chờ duyệt — Pythaverse AIROC`
@@ -318,6 +328,59 @@ async function selectConversation(convId, preserveDraftIfSame = false) {
   }
 }
 
+function compressImageFile(file, maxDim = 1280, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Không đọc được file ảnh.'));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      if (file.type === 'image/gif' || file.size <= 180 * 1024) {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(rawUrl);
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const outMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+        const compressed = outMime === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+        resolve(compressed.length < rawUrl.length ? compressed : rawUrl);
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderMessageImagesHtml(m) {
+  const inboundImgs = Array.isArray(m.metadata?.images) ? m.metadata.images : [];
+  const outboundMediaIds = Array.isArray(m.metadata?.mediaIds) ? m.metadata.mediaIds : [];
+  const items = [
+    ...inboundImgs
+      .filter((img) => img && img.url)
+      .map(
+        (img) =>
+          `<a href="${esc(img.url)}" target="_blank" rel="noopener"><img class="chat-img" src="${esc(img.url)}" alt="Ảnh phụ huynh gửi" /></a>`,
+      ),
+    ...outboundMediaIds.map(
+      (id) =>
+        `<a href="/api/media/${Number(id)}/raw" target="_blank" rel="noopener"><img class="chat-img" src="/api/media/${Number(id)}/raw" alt="Ảnh đính kèm" /></a>`,
+    ),
+  ];
+  return items.length > 0 ? `<div class="chat-img-grid">${items.join('')}</div>` : '';
+}
+
 function renderChatDetail() {
   const detail = state.selectedDetail;
   const header = $('#chat-header');
@@ -417,6 +480,7 @@ function renderChatDetail() {
       return `
         <div class="msg-bubble ${cls}">
           <div>${esc(m.text)}</div>
+          ${renderMessageImagesHtml(m)}
           <div class="msg-meta">${esc(who)} · ${formatTime(m.createdAt)}${esc(deliveryNote)}</div>
         </div>
       `;
@@ -458,6 +522,11 @@ function renderDraftReview() {
   }
 
   if (pendingDraft) {
+    if (state.lastReviewedDraftId !== pendingDraft.id) {
+      state.lastReviewedDraftId = pendingDraft.id;
+      state.selectedDraftMediaIds = [...(pendingDraft.suggestedMediaIds || [])];
+    }
+
     const confLabel =
       pendingDraft.confidence === 'high'
         ? 'Độ tin cậy: CAO'
@@ -466,6 +535,12 @@ function renderDraftReview() {
           : 'Độ tin cậy: TRUNG BÌNH';
     const engineLabel =
       pendingDraft.aiEngine === 'gemini' ? '✨ Gemini AI' : '🧪 Local Fallback';
+
+    const mediaById = new Map(state.mediaAssets.map((a) => [a.id, a]));
+    const selectedChips = state.selectedDraftMediaIds
+      .map((id) => mediaById.get(id))
+      .filter(Boolean);
+    const availableToAdd = state.mediaAssets.filter((a) => !state.selectedDraftMediaIds.includes(a.id));
 
     html += `
       <div class="draft-badges">
@@ -490,6 +565,35 @@ function renderDraftReview() {
           Nội dung trả lời (có thể sửa trực tiếp trước khi gửi):
         </label>
         <textarea id="draft-editor" class="draft-textarea">${esc(pendingDraft.draftText)}</textarea>
+      </div>
+
+      <div class="draft-media-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <strong style="font-size:12px;color:#1e293b;">🖼️ Ảnh gợi ý đính kèm (${selectedChips.length})</strong>
+          <select id="draft-add-media-select" style="max-width:210px;font-size:11.5px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;">
+            <option value="">+ Thêm ảnh từ Danh mục...</option>
+            ${availableToAdd
+              .map((a) => `<option value="${a.id}">${esc(a.category)}: ${esc(a.name)}</option>`)
+              .join('')}
+          </select>
+        </div>
+        ${
+          selectedChips.length > 0
+            ? `<div class="draft-media-list">
+                ${selectedChips
+                  .map(
+                    (a) => `
+                  <div class="draft-media-chip">
+                    <button type="button" class="draft-media-remove" data-remove-media="${a.id}" title="Bỏ ảnh này (không gửi)">✕</button>
+                    <img src="${esc(a.url)}" alt="${esc(a.name)}" />
+                    <div class="draft-media-name" title="${esc(a.name)}">${esc(a.name)}</div>
+                  </div>
+                `,
+                  )
+                  .join('')}
+              </div>`
+            : `<div class="muted" style="font-size:11.5px;">Không có ảnh đính kèm (bấm "+ Thêm ảnh" nếu muốn gửi ảnh chuẩn cho phụ huynh).</div>`
+        }
       </div>
 
       <div class="citations-box">
@@ -569,6 +673,22 @@ function renderDraftReview() {
   body.innerHTML = html;
 
   if (pendingDraft) {
+    $$('[data-remove-media]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rmId = Number(btn.dataset.removeMedia);
+        state.selectedDraftMediaIds = state.selectedDraftMediaIds.filter((id) => id !== rmId);
+        renderDraftReview();
+      });
+    });
+
+    $('#draft-add-media-select')?.addEventListener('change', (e) => {
+      const addId = Number(e.target.value);
+      if (addId > 0 && !state.selectedDraftMediaIds.includes(addId)) {
+        state.selectedDraftMediaIds.push(addId);
+        renderDraftReview();
+      }
+    });
+
     const faqCheck = $('#save-faq-check');
     const faqQ = $('#save-faq-question');
     faqCheck?.addEventListener('change', () => {
@@ -585,8 +705,16 @@ function renderDraftReview() {
         const faqQuestion = $('#save-faq-question')?.value;
         await api(`/api/drafts/${pendingDraft.id}/approve`, {
           method: 'POST',
-          body: JSON.stringify({ editedText, reviewerName, saveAsFaq, faqQuestion }),
+          body: JSON.stringify({
+            editedText,
+            reviewerName,
+            saveAsFaq,
+            faqQuestion,
+            mediaIds: state.selectedDraftMediaIds,
+          }),
         });
+        state.lastReviewedDraftId = null;
+        state.selectedDraftMediaIds = [];
         showToast('Đã duyệt và gửi tin nhắn thành công!', 'success');
         await Promise.all([selectConversation(conversation.id), loadConversations(), loadStatus(), loadFaqs()]);
       } catch (err) {
@@ -614,6 +742,7 @@ function renderDraftReview() {
       btn.disabled = true;
       try {
         const instruction = $('#regen-instruction').value;
+        state.lastReviewedDraftId = null;
         await api(`/api/drafts/${pendingDraft.id}/regenerate`, {
           method: 'POST',
           body: JSON.stringify({ instruction }),
@@ -674,6 +803,7 @@ async function renderSimulatorPhoneIfMatching() {
       return `
         <div class="msg-bubble ${isParent ? 'msg-outbound' : 'msg-inbound'}" style="max-width:85%;">
           <div>${esc(m.text)}</div>
+          ${renderMessageImagesHtml(m)}
           <div class="msg-meta">${isParent ? 'Bạn (Phụ huynh)' : 'Pythaverse'} · ${formatTime(m.createdAt)}</div>
         </div>
       `;
@@ -688,6 +818,103 @@ async function renderSimulatorPhoneIfMatching() {
     `;
   }
   box.scrollTop = box.scrollHeight;
+}
+
+async function loadMediaAssets() {
+  const data = await api('/api/media');
+  state.mediaAssets = data.media || [];
+  if ($('#media-count-title')) $('#media-count-title').textContent = String(state.mediaAssets.length);
+  if ($('#stat-media')) $('#stat-media').textContent = String(state.mediaAssets.length);
+  renderMediaLibrary();
+  if (state.selectedDetail) {
+    renderDraftReview();
+  }
+}
+
+function renderMediaLibrary() {
+  const filterBar = $('#media-cat-filters');
+  const grid = $('#media-grid');
+  if (!filterBar || !grid) return;
+
+  const categories = Array.from(new Set(state.mediaAssets.map((a) => a.category || 'Khác'))).sort();
+  filterBar.innerHTML = [
+    `<button type="button" class="filter-chip ${state.mediaCategoryFilter === 'all' ? 'active' : ''}" data-media-cat="all">Tất cả (${state.mediaAssets.length})</button>`,
+    ...categories.map(
+      (cat) =>
+        `<button type="button" class="filter-chip ${state.mediaCategoryFilter === cat ? 'active' : ''}" data-media-cat="${esc(cat)}">${esc(cat)}</button>`,
+    ),
+  ].join('');
+
+  filterBar.querySelectorAll('[data-media-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mediaCategoryFilter = btn.dataset.mediaCat;
+      renderMediaLibrary();
+    });
+  });
+
+  const q = state.mediaSearch.trim().toLowerCase();
+  const filtered = state.mediaAssets.filter((a) => {
+    if (state.mediaCategoryFilter !== 'all' && a.category !== state.mediaCategoryFilter) return false;
+    if (!q) return true;
+    return `${a.name} ${a.category} ${a.tags} ${a.description}`.toLowerCase().includes(q);
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">Chưa có hình ảnh nào phù hợp. Hãy tải ảnh lên ở cột bên trái để AI gợi ý cho phụ huynh!</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered
+    .map(
+      (a) => `
+      <div class="media-card">
+        <a href="${esc(a.url)}" target="_blank" rel="noopener" class="media-card-thumb">
+          <img src="${esc(a.url)}" alt="${esc(a.name)}" loading="lazy" />
+        </a>
+        <div class="media-card-body">
+          <div class="media-card-cat">${esc(a.category)}</div>
+          <div class="media-card-title">${esc(a.name)}</div>
+          ${a.tags ? `<div class="media-card-tags">🏷️ ${esc(a.tags)}</div>` : ''}
+          ${a.description ? `<div class="media-card-desc">${esc(a.description)}</div>` : ''}
+          <div class="faq-card-foot" style="margin-top:auto;padding-top:6px;">
+            <span>#${a.id} · ${Math.max(1, Math.round((a.sizeBytes || 0) / 1024))}KB</span>
+            <button type="button" class="btn btn-danger" style="padding:3px 8px;font-size:11px;" data-del-media="${a.id}">Xóa</button>
+          </div>
+        </div>
+      </div>
+    `,
+    )
+    .join('');
+
+  grid.querySelectorAll('[data-del-media]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.dataset.delMedia);
+      await api(`/api/media/${id}`, { method: 'DELETE' });
+      showToast('Đã xóa ảnh khỏi danh mục.', 'info');
+      await loadMediaAssets();
+    });
+  });
+}
+
+function renderSimImagePreview() {
+  const box = $('#sim-image-preview');
+  if (!box) return;
+  if (!state.simImageDataUrl) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <img src="${esc(state.simImageDataUrl)}" alt="Ảnh đính kèm" />
+    <span>Ảnh sẵn sàng gửi kèm</span>
+    <button type="button" id="sim-clear-img-btn" class="btn btn-danger" style="padding:2px 8px;font-size:11px;">✕ Bỏ ảnh</button>
+  `;
+  $('#sim-clear-img-btn')?.addEventListener('click', () => {
+    state.simImageDataUrl = null;
+    if ($('#sim-image-input')) $('#sim-image-input').value = '';
+    renderSimImagePreview();
+  });
 }
 
 async function loadFaqs() {
@@ -899,7 +1126,7 @@ function setupEvents() {
     });
   });
 
-  async function sendSimulatorMessage(text) {
+  async function sendSimulatorMessage(text, imageDataUrl = null) {
     const res = await api('/api/simulator/send', {
       method: 'POST',
       body: JSON.stringify({
@@ -907,6 +1134,7 @@ function setupEvents() {
         userId: $('#sim-user-id').value.trim(),
         displayName: $('#sim-display-name').value.trim(),
         text,
+        imageDataUrl: imageDataUrl || undefined,
         immediate: true,
       }),
     });
@@ -918,14 +1146,33 @@ function setupEvents() {
     await renderSimulatorPhoneIfMatching();
   }
 
+  $('#sim-image-btn')?.addEventListener('click', () => {
+    $('#sim-image-input')?.click();
+  });
+
+  $('#sim-image-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      state.simImageDataUrl = await compressImageFile(file);
+      renderSimImagePreview();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
   $('#sim-send-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const input = $('#sim-message-input');
     const text = input.value.trim();
-    if (!text) return;
+    const imgData = state.simImageDataUrl;
+    if (!text && !imgData) return;
     input.value = '';
+    state.simImageDataUrl = null;
+    if ($('#sim-image-input')) $('#sim-image-input').value = '';
+    renderSimImagePreview();
     try {
-      await sendSimulatorMessage(text);
+      await sendSimulatorMessage(text, imgData);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -979,6 +1226,64 @@ function setupEvents() {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  // Media library upload & search
+  $('#media-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFile(file);
+      state.pendingMediaDataUrl = dataUrl;
+      const previewWrap = $('#media-preview-wrap');
+      const previewImg = $('#media-preview-img');
+      if (previewImg && previewWrap) {
+        previewImg.src = dataUrl;
+        previewWrap.classList.remove('hidden');
+      }
+      if ($('#media-name') && !$('#media-name').value.trim()) {
+        $('#media-name').value = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  $('#media-create-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.pendingMediaDataUrl) {
+      showToast('Vui lòng chọn file ảnh trước.', 'error');
+      return;
+    }
+    const btn = $('#media-submit-btn');
+    btn.disabled = true;
+    try {
+      await api('/api/media', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: $('#media-name').value.trim(),
+          category: $('#media-category').value.trim(),
+          tags: $('#media-tags').value.trim(),
+          description: $('#media-desc').value.trim(),
+          dataUrl: state.pendingMediaDataUrl,
+        }),
+      });
+      $('#media-create-form').reset();
+      $('#media-category').value = 'Robot Leanbot';
+      $('#media-preview-wrap')?.classList.add('hidden');
+      state.pendingMediaDataUrl = null;
+      showToast('Đã lưu ảnh chuẩn vào Danh mục ảnh!', 'success');
+      await loadMediaAssets();
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('#media-search')?.addEventListener('input', (e) => {
+    state.mediaSearch = e.target.value;
+    renderMediaLibrary();
   });
 
   $('#login-form').addEventListener('submit', async (e) => {
@@ -1192,6 +1497,10 @@ function setupSse() {
   es.addEventListener('faq_updated', () => {
     void loadFaqs();
   });
+
+  es.addEventListener('media_updated', () => {
+    void loadMediaAssets();
+  });
 }
 
 async function startAuthorizedSession() {
@@ -1199,7 +1508,7 @@ async function startAuthorizedSession() {
   if (state.appStatus?.realtimeMode !== 'polling') {
     setupSse();
   }
-  const tasks = [loadConversations(), loadFaqs(), loadKnowledgeInfo()];
+  const tasks = [loadConversations(), loadFaqs(), loadMediaAssets(), loadKnowledgeInfo()];
   if (!state.authEnabled || state.currentUser?.role === 'admin') {
     tasks.push(loadUsers(), loadAdminBridgeConfig());
   }
@@ -1214,7 +1523,11 @@ async function startAuthorizedSession() {
       tick += 1;
       try {
         const prevSelected = state.conversations.find((c) => c.id === state.selectedConvId);
+        const prevMediaCount = state.mediaAssets.length;
         await Promise.all([loadStatus(), loadConversations()]);
+        if ((state.appStatus?.stats?.mediaCount ?? prevMediaCount) !== prevMediaCount) {
+          await loadMediaAssets();
+        }
         const nextSelected = state.conversations.find((c) => c.id === state.selectedConvId);
         if (
           nextSelected &&

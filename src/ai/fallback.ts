@@ -1,4 +1,10 @@
-import type { AiDraftResult, ApprovedFaqRecord, Citation, MessageRecord } from '../types.js';
+import type {
+  AiDraftResult,
+  ApprovedFaqRecord,
+  Citation,
+  MediaAssetRecord,
+  MessageRecord,
+} from '../types.js';
 import { loadKnowledgeBase } from './knowledge.js';
 
 function normalizeText(s: string): string {
@@ -75,10 +81,38 @@ const KEYWORD_SYNONYMS: Record<string, string[]> = {
   beginner: ['free challenge', 'robot rescue', 'browser', 'no prior coding'],
 };
 
+export function matchSuggestedMedia(queryNorm: string, mediaAssets: MediaAssetRecord[]): number[] {
+  if (!mediaAssets || mediaAssets.length === 0) return [];
+  const wantsImage =
+    /\b(anh|hinh|hinh anh|xem|mau|so do|san|poster|ban do|map|photo|picture|image|diagram|look like)\b/.test(
+      queryNorm,
+    );
+  const tokens = queryNorm
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 2 && !['anh', 'hinh', 'cho', 'xem', 'xin', 'gui', 'minh', 'em', 'voi', 'nao'].includes(t));
+
+  const scored = mediaAssets
+    .map((asset) => {
+      const hay = normalizeText(`${asset.name} ${asset.category} ${asset.tags} ${asset.description}`);
+      let score = 0;
+      for (const tok of tokens) {
+        if (hay.includes(tok)) {
+          score += normalizeText(asset.name).includes(tok) ? 3 : 2;
+        }
+      }
+      return { id: asset.id, score };
+    })
+    .filter((s) => (wantsImage ? s.score >= 2 : s.score >= 4))
+    .sort((a, b) => b.score - a.score);
+
+  return scored.slice(0, 2).map((s) => s.id);
+}
+
 export function generateFallbackDraft(
   messages: MessageRecord[],
   faqs: ApprovedFaqRecord[],
   reviewerInstruction?: string,
+  mediaAssets: MediaAssetRecord[] = [],
 ): AiDraftResult {
   const { sections } = loadKnowledgeBase();
   const inboundTexts = messages
@@ -214,6 +248,19 @@ export function generateFallbackDraft(
         : `Chào anh/chị ạ, em bên bộ phận tư vấn Pythaverse hỗ trợ giải AIROC 2026. Anh/chị cho em xin thêm độ tuổi của bé hoặc bảng đấu mình quan tâm để em tư vấn đúng trọng tâm nhé.`;
   }
 
+  const hasInboundImage = messages
+    .filter((m) => m.direction === 'inbound')
+    .slice(-3)
+    .some((m) => Array.isArray(m.metadata?.images) && m.metadata.images.length > 0);
+  const suggestedMediaIds = matchSuggestedMedia(queryNorm, mediaAssets);
+
+  if (hasInboundImage && topSections.length === 0 && !matchedFaq) {
+    draftReply =
+      lang === 'en'
+        ? 'Hello, I am from the Pythaverse advisory team for AIROC 2026. I have received your image and our technical support team will inspect the details and get back to you shortly.'
+        : 'Chào anh/chị ạ, em đã nhận được hình ảnh anh/chị gửi. Em xin chuyển hình ảnh cho bộ phận kỹ thuật của Pythaverse kiểm tra kỹ và phản hồi anh/chị ngay ạ.';
+  }
+
   if (escalationReason) {
     draftReply +=
       lang === 'en'
@@ -225,18 +272,24 @@ export function generateFallbackDraft(
     draftReply += `\nGhi chú duyệt: ${reviewerInstruction}`;
   }
 
-  const confidence = escalationReason
+  const confidence = escalationReason || hasInboundImage
     ? 'low'
     : topSections.length > 0 && topSections[0].score >= 4
       ? 'high'
       : 'medium';
 
+  const imageAttentionNote = hasInboundImage
+    ? 'Phụ huynh có đính kèm hình ảnh (chế độ Local Fallback không phân tích ảnh trực tiếp — cần Gemini API hoặc nhân sự xem ảnh).'
+    : null;
+
   return {
     draftReply,
     citations,
+    suggestedMediaIds,
     confidence,
-    needsHumanAttention: Boolean(escalationReason || topSections.length === 0),
+    needsHumanAttention: Boolean(escalationReason || hasInboundImage || topSections.length === 0),
     attentionReason:
+      imageAttentionNote ??
       escalationReason ??
       (topSections.length === 0 ? 'Chưa tìm thấy điều khoản khớp rõ ràng trong kho tài liệu; người duyệt cần kiểm tra trước khi gửi.' : null),
     detectedLanguage: lang,

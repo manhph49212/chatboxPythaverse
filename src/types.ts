@@ -34,6 +34,29 @@ export interface ParentProfile {
   notes?: string | null;
 }
 
+export interface IncomingImagePayload {
+  mimeType: string;
+  dataBase64: string;
+  caption?: string | null;
+}
+
+export interface MediaAssetRecord {
+  id: number;
+  name: string;
+  category: string;
+  tags: string;
+  description: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdBy: string | null;
+  createdAt: string;
+  url: string;
+}
+
+export interface MediaAssetWithData extends MediaAssetRecord {
+  dataBase64: string;
+}
+
 export interface NormalizedIncomingMessage {
   channel: ChannelType;
   externalUserId: string;
@@ -46,6 +69,7 @@ export interface NormalizedIncomingMessage {
   simulatedChannel?: PlatformType;
   threadUrl?: string | null;
   parentProfile?: ParentProfile | null;
+  images?: IncomingImagePayload[];
   rawPayload?: unknown;
 }
 
@@ -102,6 +126,7 @@ export interface BridgeOutboxItem {
   displayName: string;
   threadUrl: string | null;
   text: string;
+  mediaIds?: number[];
   status: BridgeOutboxStatus;
   errorMessage: string | null;
   createdAt: string;
@@ -127,6 +152,7 @@ export interface DraftRecord {
   draftText: string;
   finalText: string | null;
   citations: Citation[];
+  suggestedMediaIds?: number[];
   confidence: ConfidenceLevel;
   needsHumanAttention: boolean;
   attentionReason: string | null;
@@ -152,6 +178,7 @@ export interface ApprovedFaqRecord {
 export interface AiDraftResult {
   draftReply: string;
   citations: Citation[];
+  suggestedMediaIds?: number[];
   confidence: ConfidenceLevel;
   needsHumanAttention: boolean;
   attentionReason: string | null;

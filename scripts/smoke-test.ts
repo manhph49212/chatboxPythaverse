@@ -648,6 +648,112 @@ async function run() {
       assert.equal(profSaveJson.conversation.parentProfile?.age, '37 tuổi');
       assert.equal(profSaveJson.conversation.parentProfile?.hometown, 'Phú Thọ');
 
+      // 13. Media Library CRUD + AI suggestion + inbound parent image upload/serve + outbox mediaItems
+      const tinyPngDataUrl =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+      const mediaCreateRes = await fetch(`${baseUrl}/api/media`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Sơ đồ dây cắm robot Leanbot chuẩn',
+          category: 'Robot Leanbot',
+          tags: 'leanbot, so do day, robot, cam bien',
+          description: 'Ảnh minh họa cách cắm dây động cơ và cảm biến robot Leanbot khi phụ huynh hỏi',
+          dataUrl: tinyPngDataUrl,
+        }),
+      });
+      assert.equal(mediaCreateRes.status, 201);
+      const mediaCreateJson = (await mediaCreateRes.json()) as {
+        ok: boolean;
+        asset: { id: number; name: string; url: string };
+      };
+      assert.equal(mediaCreateJson.ok, true);
+      assert.ok(mediaCreateJson.asset.id > 0);
+
+      const mediaListRes = await fetch(`${baseUrl}/api/media?category=Robot%20Leanbot`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(mediaListRes.status, 200);
+      const mediaListJson = (await mediaListRes.json()) as { media: Array<{ id: number; name: string }> };
+      assert.equal(mediaListJson.media.length, 1);
+
+      const mediaRawRes = await fetch(`${baseUrl}${mediaCreateJson.asset.url}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(mediaRawRes.status, 200);
+      assert.equal(mediaRawRes.headers.get('content-type'), 'image/png');
+
+      // Incoming parent message with broken robot photo + request for diagram
+      const imgIncRes = await fetch(`${baseUrl}/api/bridge/incoming`, {
+        method: 'POST',
+        headers: bridgeHeaders,
+        body: JSON.stringify({
+          platform: 'messenger',
+          threadId: 'parent_img_test_99',
+          displayName: 'Anh Tuấn',
+          messages: [
+            {
+              externalMessageId: 'ext_img_parent_1',
+              role: 'parent',
+              text: 'Robot Leanbot của con bị lỗi dây, cho mình xin hình ảnh sơ đồ dây cắm chuẩn với ạ.',
+              imageDataUrl: tinyPngDataUrl,
+            },
+          ],
+        }),
+      });
+      assert.equal(imgIncRes.status, 200);
+      const imgIncJson = (await imgIncRes.json()) as {
+        conversationId: number;
+        draft?: { id: number; suggestedMediaIds?: number[] };
+      };
+      assert.ok(
+        imgIncJson.draft?.suggestedMediaIds?.includes(mediaCreateJson.asset.id),
+        'AI/fallback should suggest matching image ID from media library',
+      );
+
+      // Conversation detail sanitizes base64 into lightweight URL and serves binary image
+      const imgConvDetail = (await (
+        await fetch(`${baseUrl}/api/conversations/${imgIncJson.conversationId}`, {
+          headers: { Cookie: sessionCookie },
+        })
+      ).json()) as {
+        messages: Array<{ id: number; direction: string; metadata?: { images?: Array<{ url: string }> } }>;
+      };
+      const inboundImgUrl = imgConvDetail.messages.find((m) => m.direction === 'inbound')?.metadata?.images?.[0]?.url;
+      assert.ok(inboundImgUrl?.startsWith('/api/messages/'), 'Must expose URL for inbound image');
+
+      const servedInboundImgRes = await fetch(`${baseUrl}${inboundImgUrl}`, {
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(servedInboundImgRes.status, 200);
+      assert.equal(servedInboundImgRes.headers.get('content-type'), 'image/png');
+
+      // Approve draft with selected mediaId -> outbox resolves mediaItems for Chrome Extension
+      const approveImgRes = await fetch(`${baseUrl}/api/drafts/${imgIncJson.draft!.id}/approve`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          reviewerName: 'Tester Admin',
+          mediaIds: [mediaCreateJson.asset.id],
+        }),
+      });
+      assert.equal(approveImgRes.status, 200);
+
+      const outboxMediaJson = (await (
+        await fetch(`${baseUrl}/api/bridge/outbox`, { headers: { 'X-Bridge-Key': 'test_bridge_key_999' } })
+      ).json()) as {
+        items: Array<{ mediaIds?: number[]; mediaItems?: Array<{ id: number; url: string }> }>;
+      };
+      assert.equal(outboxMediaJson.items.length, 1);
+      assert.equal(outboxMediaJson.items[0].mediaItems?.[0]?.id, mediaCreateJson.asset.id);
+
+      const delMediaRes = await fetch(`${baseUrl}/api/media/${mediaCreateJson.asset.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: sessionCookie },
+      });
+      assert.equal(delMediaRes.status, 200);
+
       (config as { bridgeApiKey: string }).bridgeApiKey = prevBridgeKey;
     } finally {
       server.close();

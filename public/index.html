@@ -28,6 +28,7 @@
     <button class="tab-btn active" data-tab="inbox">📥 Hộp thư duyệt</button>
     <button class="tab-btn" data-tab="simulator">🧪 Giả lập phụ huynh</button>
     <button class="tab-btn" data-tab="faqs">📚 Kho FAQ chuẩn (<span id="stat-faqs">0</span>)</button>
+    <button class="tab-btn" data-tab="media">🖼️ Danh mục ảnh (<span id="stat-media">0</span>)</button>
     <button id="tab-btn-users" class="tab-btn hidden" data-tab="users">👥 Nhân sự</button>
     <button class="tab-btn" data-tab="setup">🔌 Hướng dẫn kết nối kênh</button>
     <div id="user-bar" class="user-bar">
@@ -190,8 +191,11 @@
           <div id="sim-phone-messages" class="sim-phone-messages">
             <div class="empty-state">Bấm một câu hỏi mẫu bên trái hoặc nhập tin nhắn bên dưới để test.</div>
           </div>
+          <div id="sim-image-preview" class="sim-img-preview hidden"></div>
           <form id="sim-send-form" class="sim-send-form">
-            <input id="sim-message-input" type="text" placeholder="Nhập tin nhắn như một phụ huynh..." />
+            <input id="sim-image-input" type="file" accept="image/*" class="hidden" />
+            <button id="sim-image-btn" type="button" class="btn btn-outline" title="Gửi kèm ảnh robot lỗi / minh họa">📎 Ảnh</button>
+            <input id="sim-message-input" type="text" placeholder="Nhập tin nhắn hoặc chọn ảnh như phụ huynh..." />
             <button type="submit" class="btn btn-primary">Gửi</button>
           </form>
         </div>
@@ -222,6 +226,59 @@
             <h2>📚 Danh sách FAQ đã duyệt (<span id="faq-count-title">0</span>)</h2>
           </div>
           <div id="faq-list" class="faq-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3B: MEDIA LIBRARY -->
+    <section id="tab-media" class="tab-panel">
+      <div class="faq-layout">
+        <div class="panel faq-form-panel">
+          <h2>🖼️ Thêm ảnh chuẩn vào Danh mục</h2>
+          <p class="muted">Bạn tự tải ảnh lên, đặt tên &amp; danh mục rõ ràng. Khi phụ huynh hỏi xin hình ảnh hoặc cần minh họa, AI sẽ dựa vào tên/mô tả để tự gợi ý ảnh phù hợp (bạn có thể bấm ✕ bỏ bớt trước khi gửi).</p>
+          <form id="media-create-form">
+            <div class="form-group">
+              <label for="media-file">Chọn file ảnh (JPG, PNG, WEBP — tự nén gọn)</label>
+              <input id="media-file" type="file" accept="image/*" required />
+              <div id="media-preview-wrap" class="media-preview-wrap hidden">
+                <img id="media-preview-img" alt="Xem trước ảnh" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="media-name">Tên ảnh (AI dựa vào đây để tìm)</label>
+              <input id="media-name" type="text" placeholder="vd: Sơ đồ sân thi đấu bảng Innovator AIROC 2026" required />
+            </div>
+            <div class="form-group">
+              <label for="media-category">Danh mục</label>
+              <input id="media-category" type="text" list="media-cat-suggestions" placeholder="Chọn hoặc tự nhập danh mục..." value="Robot Leanbot" required />
+              <datalist id="media-cat-suggestions">
+                <option value="Sân thi đấu"></option>
+                <option value="Robot Leanbot"></option>
+                <option value="Lịch trình &amp; Lệ phí"></option>
+                <option value="Hướng dẫn sửa lỗi"></option>
+                <option value="Poster &amp; QR"></option>
+                <option value="Khác"></option>
+              </datalist>
+            </div>
+            <div class="form-group">
+              <label for="media-tags">Từ khóa tìm nhanh (phân cách bằng dấu phẩy)</label>
+              <input id="media-tags" type="text" placeholder="vd: leanbot, sơ đồ dây, cảm biến màu, lỗi kết nối" />
+            </div>
+            <div class="form-group">
+              <label for="media-desc">Mô tả ngắn cho AI hiểu khi nào nên gửi ảnh này</label>
+              <textarea id="media-desc" rows="2" placeholder="vd: Gửi cho phụ huynh hỏi kích thước sân, vị trí đặt robot hoặc cách lắp pin Leanbot."></textarea>
+            </div>
+            <button id="media-submit-btn" type="submit" class="btn btn-primary">⬆️ Tải ảnh lên Danh mục</button>
+          </form>
+        </div>
+
+        <div class="panel faq-list-panel">
+          <div class="panel-title-bar" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+            <h2 style="margin:0;">🗂️ Thư viện ảnh Pythaverse (<span id="media-count-title">0</span>)</h2>
+            <input id="media-search" type="search" placeholder="🔍 Tìm theo tên ảnh, danh mục, từ khóa..." style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;min-width:220px;" />
+          </div>
+          <div id="media-cat-filters" class="filter-row" style="padding:10px 14px;border-bottom:1px solid var(--border);"></div>
+          <div id="media-grid" class="media-grid"></div>
         </div>
       </div>
     </section>
